@@ -1,5 +1,6 @@
 ---
 # os: Kubernetes and KubeVirt host prerequisites; workers must be able to run VMs.
+# SELinux and AppArmor must be stopped/disabled for kMetal to work properly (own PASS/FAIL line).
 
 - name: os | verdicts
   kmv_record:
@@ -29,5 +30,27 @@
       {%- if not bad and not soft -%}
       {%-   set _ = v.append({'level': 'PASS', 'msg': inventory_hostname ~ ': swap off, ip_forward, inotify, br_netfilter, NTP'
                              ~ (', /dev/kvm' if kmv_role == 'worker' else '')}) -%}
+      {%- endif -%}
+      {#- SELinux and AppArmor must be stopped/disabled. Only their running state is read, not
+          whether the kernel module is loaded: SELinux fails when Enforcing (Permissive does not
+          enforce); AppArmor fails when apparmor.service is active now or enabled at boot. -#}
+      {%- set lsm = [] -%}
+      {%- set se = m.selinux | default('absent') -%}
+      {%- if se == 'Enforcing' -%}
+      {%-   set _ = lsm.append('SELinux is Enforcing (setenforce 0, then SELINUX=disabled in /etc/selinux/config)') -%}
+      {%- endif -%}
+      {%- set aa_active = m.apparmor_active | default('unknown') -%}
+      {%- set aa_enabled = m.apparmor_enabled | default('not-found') -%}
+      {%- set aa_running = aa_active in ['active', 'activating', 'reloading'] -%}
+      {%- set aa_boot = aa_enabled in ['enabled', 'enabled-runtime'] -%}
+      {%- if aa_running or aa_boot -%}
+      {%-   set _ = lsm.append('apparmor.service is ' ~ aa_active ~ ' and ' ~ aa_enabled ~ ' (systemctl disable --now apparmor)') -%}
+      {%- endif -%}
+      {%- if lsm -%}
+      {%-   set _ = v.append({'level': 'FAIL', 'msg': inventory_hostname ~ ': ' ~ (lsm | join('; ')) ~ ': kMetal needs SELinux and AppArmor disabled'}) -%}
+      {%- else -%}
+      {%-   set _ = v.append({'level': 'PASS', 'msg': inventory_hostname ~ ': SELinux '
+                              ~ ({'Disabled': 'disabled', 'Permissive': 'Permissive (not enforcing)'}[se] | default('not present'))
+                              ~ ', AppArmor ' ~ ('not installed' if aa_enabled == 'not-found' else 'stopped (apparmor.service ' ~ aa_active ~ ', ' ~ aa_enabled ~ ')')}) -%}
       {%- endif -%}
       {{ v }}

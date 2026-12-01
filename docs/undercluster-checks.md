@@ -30,7 +30,8 @@ The playbook has four plays:
    - one shell task printing `key=value` lines: sysctls (`fs.inotify.max_user_instances`,
      `net.ipv4.ip_forward`), whether `br_netfilter` is loaded, presence of `conntrack`, `socat`,
      `curl`, `ping` and `netplan`, NTP state, `/dev/kvm` and the kvm module, availability of
-     the `geneve`, `vxlan` and `openvswitch` modules, and every link speed;
+     the `geneve`, `vxlan` and `openvswitch` modules, every link speed, and the SELinux and
+     AppArmor state;
    - `netplan get`.
 
    Most groups evaluate these facts with Jinja on the controller. `mesh`, `internet` and
@@ -82,6 +83,7 @@ play (`meta: end_host`); the other nodes go on.
 | IP forwarding | `net.ipv4.ip_forward=1` | FAIL |
 | `ping` present | needed by the mesh checks | FAIL |
 | Virtualisation (workers) | `/dev/kvm` exists and `kvm_intel` or `kvm_amd` is loaded | FAIL |
+| SELinux and AppArmor stopped/disabled | Required for kMetal to work properly; reported on its own line. Only the running state is checked, not whether the kernel module is loaded (profiles can stay loaded but unconfined). SELinux: `getenforce` (or `/sys/fs/selinux/enforce`) must not be `Enforcing`; `Permissive`, `Disabled` or absent pass. AppArmor: `apparmor.service` must be inactive (`systemctl is-active`) and not enabled at boot (`systemctl is-enabled`), or not installed | FAIL when either is running, PASS otherwise |
 | inotify | `fs.inotify.max_user_instances` ≥ 8192: the platform plus one control plane per tenant exceed the default, and controllers crash-loop without a clear error | WARN |
 | `br_netfilter` | `/proc/sys/net/bridge/bridge-nf-call-iptables` exists | WARN |
 | `conntrack`, `socat` | installed (kubeadm prerequisites) | WARN |
