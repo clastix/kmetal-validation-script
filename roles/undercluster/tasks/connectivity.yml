@@ -34,7 +34,7 @@
   register: _uc_ip
   changed_when: false
 
-- name: connectivity | Read sysctls, installed tools, kernel modules and link speeds  # noqa: risky-shell-pipe  (best-effort probes; every line reports its own result)
+- name: connectivity | Read sysctls, installed tools, kernel modules, link speeds, SELinux and AppArmor  # noqa: risky-shell-pipe  (best-effort probes; every line reports its own result)
   ansible.builtin.shell: |
     has() { command -v "$1" >/dev/null 2>&1 && echo 1 || echo 0; }
     echo "inotify=$(sysctl -n fs.inotify.max_user_instances 2>/dev/null)"
@@ -48,6 +48,14 @@
       if grep -q "^$m " /proc/modules || modprobe -n "$m" 2>/dev/null; then echo "mod_$m=1"; else echo "mod_$m=0"; fi
     done
     for d in /sys/class/net/*; do echo "speed_${d##*/}=$(cat "$d/speed" 2>/dev/null)"; done
+    # SELinux: Enforcing, Permissive or Disabled (absent: not in the kernel)
+    if command -v getenforce >/dev/null 2>&1; then echo "selinux=$(getenforce 2>/dev/null)"
+    elif [ -r /sys/fs/selinux/enforce ]; then echo "selinux=$([ "$(cat /sys/fs/selinux/enforce)" = 1 ] && echo Enforcing || echo Permissive)"
+    else echo "selinux=absent"; fi
+    # AppArmor: state of apparmor.service only (running now, started at boot); the kernel
+    # module and its profiles are not read, since profiles can stay loaded but unconfined
+    a=$(systemctl is-active apparmor 2>/dev/null); echo "apparmor_active=${a:-unknown}"
+    e=$(systemctl is-enabled apparmor 2>/dev/null); echo "apparmor_enabled=${e:-not-found}"
     exit 0
   args:
     executable: /bin/bash

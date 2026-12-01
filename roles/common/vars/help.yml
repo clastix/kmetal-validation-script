@@ -105,10 +105,13 @@ kmv_help:
     os - Kubernetes and KubeVirt host prerequisites
 
       From the gathered facts: swap, sysctls, kernel modules, tools and time sync.
-      Workers must be able to run VMs.
+      Workers must be able to run VMs. SELinux and AppArmor must be stopped/disabled for
+      kMetal to work properly: SELinux from getenforce (or /sys/fs/selinux), AppArmor from
+      the state of apparmor.service only (a loaded module or unconfined profiles are fine).
 
       FAIL  swap on; net.ipv4.ip_forward != 1; ping missing;
-            on workers: /dev/kvm missing or kvm_intel/kvm_amd not loaded
+            on workers: /dev/kvm missing or kvm_intel/kvm_amd not loaded;
+            SELinux Enforcing; apparmor.service active or enabled at boot
       WARN  fs.inotify.max_user_instances < 8192; br_netfilter not loaded;
             conntrack, socat or curl missing; clock not NTP-synchronised
       Needs inventory, SSH
