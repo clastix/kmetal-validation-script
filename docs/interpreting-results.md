@@ -23,8 +23,7 @@ group's full rules are in [Under cluster checks](undercluster-checks.md) and
 | `kernel modules not available: geneve …` | Minimal kernel without the module package | Install the distribution's extra modules package (e.g. `linux-modules-extra-$(uname -r)`) |
 | `… tunnel … no traffic` | UDP between overlay addresses filtered, or overlay routing broken | Allow UDP 6081 (and the test port) between overlay addresses |
 | `swap is on` / `net.ipv4.ip_forward=0` | Host not prepared for Kubernetes | `swapoff -a` and remove swap from fstab; set the sysctl persistently |
-| `SELinux is Enforcing` | SELinux is enforcing; kMetal needs it disabled | `setenforce 0` now, and `SELINUX=disabled` in `/etc/selinux/config` so it stays off after a reboot |
-| `apparmor.service is active and enabled` | AppArmor is running, or would start at the next boot (the Ubuntu default) | `systemctl disable --now apparmor` |
+| `AppArmor restricts unprivileged user namespaces but the unprivileged_userns profile is not loaded` | `kernel.apparmor_restrict_unprivileged_userns=1` (Ubuntu 24.04 default) while the profile that allows them is missing, typically because `apparmor.service` is stopped or failed | `systemctl restart apparmor`, or `apparmor_parser -r /etc/apparmor.d/unprivileged_userns`; check with `grep ^unprivileged_userns /sys/kernel/security/apparmor/profiles` |
 | `/dev/kvm missing` | Virtualisation disabled in BIOS, or the kvm module not loaded | Enable VT-x/AMD-V; `modprobe kvm_intel` (or `kvm_amd`) |
 | `fs.inotify.max_user_instances … < 8192` | Kernel default (128) | `sysctl fs.inotify.max_user_instances=8192` and persist it in `/etc/sysctl.d/` |
 
