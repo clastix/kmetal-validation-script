@@ -5,7 +5,7 @@
 # --- run -------------------------------------------------------------------------------
 kmv_version: "0.2.0"
 # kMetal release these playbooks validate.
-kmv_target_kmetal: "1.0.1"
+kmv_target_kmetal: "1.1.0"
 # Run ID labelled on every object a run creates. Empty: a random 5-digit number.
 kmv_run_id: ""
 # Keep the test resources (print the cleanup command instead of deleting them).

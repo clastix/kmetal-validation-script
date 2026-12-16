@@ -11,7 +11,7 @@ platform often installs and reports healthy, but tenant clusters fail later in w
 hard to trace back.
 
 `kmetal-validate` turns the installation requirements and the platform validation procedure of
-kMetal 1.0.1 into repeatable Ansible playbooks. A support engineer runs them from a bootstrap
+kMetal 1.1.0 into repeatable Ansible playbooks. A support engineer runs them from a bootstrap
 machine:
 - before installing kMetal, to prove the under cluster is ready;
 - after installing it, to prove the platform works for a real tenant.
@@ -61,9 +61,9 @@ The phases are independent:
 - **Leave no trace.** Every object a run creates carries a run ID label and is deleted at the
   end of the run. Changes on the nodes are limited to a test tunnel device that lives a few
   seconds. See [Resources and cleanup](resources-and-cleanup.md).
-- **Version-scoped.** The rules follow the kMetal **1.0.1** documentation. The operator chart
-  version is read: `1.0.1` and its pre-releases pass, another 1.0.x release or pre-release is a
-  WARN, and another minor release (`1.1.0`) stops the run before any other check: use the
+- **Version-scoped.** The rules follow the kMetal **1.1.0** documentation. The operator chart
+  version is read: `1.1.0` and its pre-releases pass, another 1.1.x release or pre-release is a
+  WARN, and another minor release (`1.0.1`, `1.2.0`) stops the run before any other check: use the
   kmetal-validate release for it.
 
 ## Severities
@@ -77,12 +77,12 @@ The phases are independent:
 
 ## Design decisions
 
-Where a requirement could be read more than one way, the playbooks follow the kMetal 1.0.1
+Where a requirement could be read more than one way, the playbooks follow the kMetal 1.1.0
 documentation:
 
 | Topic | Behaviour | Why |
 |---|---|---|
-| Network nodes | Identified by `node-role.kubernetes.io/network` with an empty value, and must also carry `kmetal.io/ovn=true` | kMetal 1.0.1 places Kube-OVN's DaemonSets by the network label; the kmetal-networking agent still selects `kmetal.io/ovn=true`, which the operator no longer sets |
+| Network nodes | Identified by `node-role.kubernetes.io/network` with an empty value | kMetal 1.1.0 places Kube-OVN's DaemonSets and the kmetal-networking agent by the network label; `kmetal.io/ovn` is no longer used |
 | Operator-set labels | `ovn.kubernetes.io/external-gw`, `kube-ovn/role=master` and the removal of `exclude-from-external-load-balancers` are still checked | 1.0.1's node labelling controller sets them; a missing label means the controller is not working |
 | Worker OS images | Read from `spec.clusterClass.values.osArtifact.tags` | The field path in the `KMetal` resource |
 | `kube-ovn/role=master` | Checked on `spec.networking.kubeOVN.centralNodes`, ideally the three control planes | It is ovn-central's nodeSelector |

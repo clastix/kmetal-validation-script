@@ -17,7 +17,7 @@
     - name: Usage
       ansible.builtin.debug:
         msg:
-          - "kmetal-validate - validation of a kMetal 1.0.1 under cluster and platform"
+          - "kmetal-validate - validation of a kMetal 1.1.0 under cluster and platform"
           - ""
           - "  ansible-playbook -i inventory/<site> playbooks/check-env.yml      validate the inventory, contact nothing"
           - "  ansible-playbook -i inventory/<site> playbooks/undercluster.yml   node checks over SSH"

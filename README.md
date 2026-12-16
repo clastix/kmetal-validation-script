@@ -1,6 +1,6 @@
 # kmetal-validate
 
-Ansible playbooks that validate a **kMetal 1.0.1** installation: first the bare-metal under
+Ansible playbooks that validate a **kMetal 1.1.0** installation: first the bare-metal under
 cluster it runs on, then the platform itself, up to working tenant clusters.
 
 ## Why

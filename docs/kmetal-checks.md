@@ -53,7 +53,7 @@ own risk.
 
 | Check | How | Severity |
 |---|---|---|
-| Version | The kmetal-operator chart version, from Helm or from the HelmRelease history (the operator is located as in [operator](#operator)), is `1.0.1`. A pre-release of 1.0.1 (`1.0.1-rc10`) also passes, with an INFO | Hard stop (ERROR) when the chart is from another minor release (`1.1.0`, `0.9.0`). WARN for another 1.0.x release or pre-release (`1.0.2`, `1.0.2-rc1`) or a version that is not X.Y.Z |
+| Version | The kmetal-operator chart version, from Helm or from the HelmRelease history (the operator is located as in [operator](#operator)), is `1.1.0`. A pre-release of 1.1.0 (`1.1.0-rc38`) also passes, with an INFO | Hard stop (ERROR) when the chart is from another minor release (`1.0.1`, `1.2.0`). WARN for another 1.1.x release or pre-release (`1.1.1`, `1.1.1-rc1`) or a version that is not X.Y.Z |
 
 ### platform
 
@@ -109,7 +109,8 @@ Each test pod runs where the real consumer of its class runs:
 ### nodes
 
 Checks the node labels and the Kube-OVN central nodes described in
-[Topology model](topology-model.md#node-labels), with the kMetal 1.0.1 rules.
+[Topology model](topology-model.md#node-labels), with the kMetal 1.1.0 rules. The administrator
+applies only the compute and network labels.
 
 | Check | How | Severity |
 |---|---|---|
@@ -122,9 +123,7 @@ Checks the node labels and the Kube-OVN central nodes described in
 | Gateway label | every network node has `ovn.kubernetes.io/external-gw=true` (set by the operator) | FAIL |
 | kube-ovn-cni | a Ready `app=kube-ovn-cni` pod on every network node | FAIL |
 | Tunnel interface | with an inventory: `ip link show dev <tunnelInterface>` succeeds on every network node, over SSH | FAIL |
-| Networking agent label | every network node carries the labels of the kmetal-networking agent DaemonSet's `nodeSelector` (found by `app.kubernetes.io/name=kmetal-networking`, `component=agent`), today `kmetal.io/ovn=true`; `kmetal.io/ovn=true` is assumed when the DaemonSet is not found | FAIL, with the `kubectl label` fix: tenant workers never join without the agent |
-| Networking agent | a Ready agent pod on every network node; the DaemonSet is scheduled on at least one node | FAIL |
-| `kmetal.io/ovn` on a control plane | | WARN |
+| Networking agent | the kmetal-networking agent DaemonSet (found by `app.kubernetes.io/name=kmetal-networking`, `component=agent`; it selects `node-role.kubernetes.io/network=`) has a Ready pod on every network node and is scheduled on at least one node. The FAIL message shows the DaemonSet's `nodeSelector` | FAIL: tenant workers never join without the agent. INFO when the DaemonSet is not found |
 | Central nodes listed | `centralNodes` is not empty and each entry is a node | FAIL |
 | Central label | each central node has `kube-ovn/role=master` (set by the operator) | FAIL |
 | Worker as central | a central node that is not a control plane | WARN |

@@ -1,7 +1,7 @@
 # kmetal-validate documentation
 
 `kmetal-validate` is a set of Ansible playbooks. They check that a bare-metal under cluster is
-wired correctly for kMetal **1.0.1**, and that a kMetal installation works end to end. This
+wired correctly for kMetal **1.1.0**, and that a kMetal installation works end to end. This
 index lists every page.
 
 ## Using the playbooks
