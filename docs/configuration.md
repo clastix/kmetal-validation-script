@@ -160,7 +160,7 @@ Usually given with `-e` on the command line ([Getting started](getting-started.m
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `kmv_target_kmetal` | `1.0.1` | kMetal release the rules follow |
+| `kmv_target_kmetal` | `1.1.0` | kMetal release the rules follow |
 | `kmv_operator_namespace` | `kmetal-operator-system` | Namespace searched first for the operator's Helm release; `kmetal-flux` is searched next |
 | `kmv_operator_release` | `kmetal-operator` | Helm release, or Flux HelmRelease, name; `<namespace>-kmetal-operator` also matches |
 | `kmv_operator_chart` | `kmetal-operator` | Chart of the operator; a Helm release installing it matches whatever its name |

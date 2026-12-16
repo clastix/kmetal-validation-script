@@ -36,8 +36,8 @@ group's full rules are in [Under cluster checks](undercluster-checks.md) and
 | `no IPAddressPool tenant-cp-pool` | The operator did not create the pool from `loadBalancer.tenantControlPlanes` | Check the KMetal components and the operator logs; tenant control planes get no address until it exists |
 | `component X is Pending/Failed: …` | The first non-Ready component blocks the ones after it | Read the message; check the Flux object of that component in `kmetal-flux` |
 | `operator not found` | Installed in another namespace, or from a renamed chart | `helm list -A \| grep kmetal`; set `kmv_operator_namespace`, `kmv_operator_release` or `kmv_operator_chart` |
-| `ERROR ... kMetal X is a different minor release: this kmetal-validate release validates kMetal 1.0.1 only` (run stopped) | kMetal minor release differs from 1.0 (for example 1.1.0) | Run the kmetal-validate release built for that kMetal minor release |
-| `operator chart is X; these playbooks validate kMetal 1.0.1` (WARN) | Another 1.0.x release or pre-release, or a version that is not X.Y.Z | Results may not match that version's rules; interpret them with care |
+| `ERROR ... kMetal X is a different minor release: this kmetal-validate release validates kMetal 1.1.0 only` (run stopped) | kMetal minor release differs from 1.1 (for example 1.0.1 or 1.2.0) | Run the kmetal-validate release built for that kMetal minor release |
+| `operator chart is X; these playbooks validate kMetal 1.1.0` (WARN) | Another 1.1.x release or pre-release, or a version that is not X.Y.Z | Results may not match that version's rules; interpret them with care |
 | `loadBalancer.<role> … is not in any IPAddressPool` | Spec and MetalLB pools drifted | Let the operator reconcile, or fix the spec |
 | `Service from pool … got no EXTERNAL-IP` | Pool exhausted, or the MetalLB controller is unhealthy | `kubectl get ipaddresspool -n kmetal-metallb -o yaml`; free addresses |
 | `no VolumeSnapshotClass for driver …` | CSI driver without snapshot support, or the class is missing | Install the snapshot class for the platform storage driver |
@@ -47,7 +47,7 @@ group's full rules are in [Under cluster checks](undercluster-checks.md) and
 | `no node labelled node-role.kubernetes.io/compute` | Labels not applied; the platform still reports healthy | `kubectl label node <n> node-role.kubernetes.io/compute=` |
 | `no node labelled node-role.kubernetes.io/network=` | Network nodes not labelled; on an upgrade from 1.0.0, the `kmetal.io/ovn` label was not replaced | `kubectl label node <n> node-role.kubernetes.io/network=` on every node carrying the overlay |
 | `node-role.kubernetes.io/network=true; the value must be empty` | Labelled with a value; Kube-OVN's DaemonSets match only the empty value | `kubectl label node <n> --overwrite node-role.kubernetes.io/network=` |
-| `kmetal.io/ovn=true missing on a network node` | The kMetal 1.0.1 operator no longer sets it, but the kmetal-networking agent DaemonSet selects it: the agent runs nowhere and tenant workers never join | `kubectl label node <worker> kmetal.io/ovn=true` on every network node |
+| `no Ready kmetal-networking agent pod` | The agent does not run on that network node (the message shows the DaemonSet's `nodeSelector`, `node-role.kubernetes.io/network=` in 1.1.0): tenant workers never join | Check the node's network label (empty value) and `kubectl get ds -n kmetal-system kmetal-system-kmetal-networking-agent` |
 | `kmetal-networking agent … is scheduled on no node` | No node matches the agent's nodeSelector | Label the network nodes as the message shows |
 | `ovn.kubernetes.io/external-gw=true missing` | The operator's node labelling controller did not apply it | Check the operator logs and that the node carries the network label |
 | `kube-ovn/role=master missing on a central node` | The operator's node labelling controller did not apply it | Check the operator logs and the `centralNodes` names |

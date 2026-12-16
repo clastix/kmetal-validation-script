@@ -2,7 +2,7 @@
 
 [← Index](README.md)
 
-This page describes the under cluster layout that the checks expect, following the kMetal 1.0.1
+This page describes the under cluster layout that the checks expect, following the kMetal 1.1.0
 documentation. Each rule names the check that enforces it.
 
 ## Node roles
@@ -54,8 +54,9 @@ says so when the control plane is a central node.
 
 ## Node labels
 
-kMetal 1.0.1 adds a **node labelling controller** to the operator. The administrator still
-applies the role labels; the operator derives the others. Checked by `kmetal` → `nodes`.
+The operator's **node labelling controller** derives most labels. In kMetal 1.1.0 the
+administrator applies only the two role labels, compute and network; the operator derives
+the others. Checked by `kmetal` → `nodes`.
 
 | Label | Set by | Where | If missing or misplaced |
 |---|---|---|---|
@@ -64,16 +65,15 @@ applies the role labels; the operator derives the others. Checked by `kmetal` �
 | `ovn.kubernetes.io/external-gw=true` | operator, on every network node | Every network node | FAIL: the node labelling controller did not apply it; VPCs with external access have no gateway |
 | `kube-ovn/role=master` | operator, from `spec.networking.kubeOVN.centralNodes` | Every central node | FAIL on a central node without it. WARN on a node that has it but is not central |
 | `node.kubernetes.io/exclude-from-external-load-balancers` | kubeadm sets it; the operator **removes** it from control planes | **No control plane** | FAIL: MetalLB speakers must announce from the control planes, and this label stops them. The operator should have removed it |
-| `kmetal.io/ovn=true` (the value the networking agent selects) | administrator; the 1.0.1 operator no longer sets it | Every network node | FAIL: the kmetal-networking agent DaemonSet does not run there, and tenant workers never join their cluster. WARN on a control plane |
 
 Before upgrading to 1.0.1, every node carrying the overlay must be labelled
 `node-role.kubernetes.io/network=`; otherwise the Kube-OVN DaemonSets leave those nodes.
 
-Kube-OVN no longer reads `kmetal.io/ovn`, but the kmetal-networking agent DaemonSet
-(`kmetal-system-kmetal-networking-agent`, chart kmetal-networking 1.12.0) still selects its
-nodes with `kmetal.io/ovn=true`. Keep the label on every network node; without it the agent
-runs on no node, and tenant workers boot but never join their cluster. The check reads the
-selector from the DaemonSet, so it follows the chart if the selector changes.
+The kmetal-networking agent DaemonSet (`kmetal-system-kmetal-networking-agent`, chart
+kmetal-networking 1.16.3) selects its nodes with `node-role.kubernetes.io/network=`, so it
+runs on every network node. `kmetal.io/ovn` is no longer used by Kube-OVN or by the agent;
+leftover `kmetal.io/ovn=true` labels from 1.0.x are harmless and not checked. Without the
+agent, tenant workers boot but never join their cluster.
 
 ## Kube-OVN central nodes
 
