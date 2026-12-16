@@ -1,0 +1,66 @@
+name: CI
+
+# Own workflow, not the shared clastix/github-runners ci.yaml: that one sets up Go and runs make
+# targets, and this repo has neither. Conventions follow it: runner from CI_RUNNER, actions
+# pinned by digest, read-only token, concurrency in the caller.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: ["*"]
+
+permissions:
+  contents: read
+
+# Cancel a running check when a newer commit lands on the same PR or branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: lint
+    # No Docker needed. Repo variable CI_RUNNER (e.g. ubuntu-24.04) overrides it.
+    runs-on: ${{ vars.CI_RUNNER || 'proxmox-nodind' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          ansible-galaxy collection install -r requirements.yml -p ./collections
+
+      - name: Lint
+        run: ansible-lint --offline
+
+  syntax-check:
+    name: syntax-check
+    runs-on: ${{ vars.CI_RUNNER || 'proxmox-nodind' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          ansible-galaxy collection install -r requirements.yml -p ./collections
+
+      - name: Syntax check
+        run: |
+          for p in playbooks/*.yml; do
+            echo "::group::$p"
+            ansible-playbook -i inventory/example "$p" --syntax-check
+            echo "::endgroup::"
+          done
