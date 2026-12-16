@@ -3,5 +3,8 @@ customer-example
 e2e_reports
 .venv/
 collections/
-inventory/poc/
 *kubeconfig
+__pycache__/
+# Customer inventories stay local: only the example is tracked.
+inventory/*
+!inventory/example/

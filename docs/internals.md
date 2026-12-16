@@ -151,6 +151,8 @@ inventory without `ansible_connection: local`.
 - **Syntax:** `ansible-playbook -i inventory/example <playbook> --syntax-check` for every
   playbook.
 - **Lint:** `ansible-lint --offline` (configuration in `.ansible-lint`).
+- **CI:** `.github/workflows/ci.yaml` runs the lint and the syntax check on every pull request
+  and on pushes to `master`.
 - **Filters:** `ansible-playbook playbooks/selftest.yml`.
 - **Inventory validation:** `ansible-playbook -i <inventory> playbooks/check-env.yml`, including
   deliberately broken copies of `inventory/example`.
