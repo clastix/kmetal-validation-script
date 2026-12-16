@@ -275,17 +275,22 @@ def kmv_joinc(items):
 
 
 def kmv_version_status(version, target):
-    """'match', 'prerelease' or 'other' for a chart version against the target release.
+    """'match', 'prerelease', 'patch', 'minor' or 'unknown' for a chart version against the target.
 
     target 1.0.1: '1.0.1' -> match, 'v1.0.1-rc10' or '1.0.1-rc10+abc' -> prerelease,
-    anything else -> other.
+    '1.0.0', '1.0.2', '1.0.2-rc1' -> patch (same minor), '1.1.0', '2.0.0', '0.9.0' -> minor,
+    not X.Y.Z -> unknown.
     """
     v = str(version or '').lstrip('v').split('+')[0]
     if v == target:
         return 'match'
     if v.startswith(target + '-'):
         return 'prerelease'
-    return 'other'
+    m = re.match(r'^(\d+)\.(\d+)\.\d+(-.*)?$', v)
+    t = re.match(r'^(\d+)\.(\d+)\.\d+$', str(target))
+    if not m or not t:
+        return 'unknown'
+    return 'patch' if m.groups()[:2] == t.groups() else 'minor'
 
 
 def kmv_artifact_for(names, tag):

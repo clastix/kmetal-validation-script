@@ -1,0 +1,39 @@
+---
+# version: the kmetal-operator chart version against the kMetal release these playbooks
+# validate (kmv_target_kmetal). Runs first, even with --tags: a different minor release stops
+# the run, because the rules of every other group follow the target release.
+
+- name: version | Find the operator
+  ansible.builtin.import_tasks: resolve_operator.yml
+
+- name: version | stop on a different kMetal minor release
+  ansible.builtin.fail:
+    msg: >-
+      kMetal {{ _kmv_ver }} is a different minor release: this kmetal-validate release validates
+      kMetal {{ kmv_target_kmetal }} only. Use the kmetal-validate release for kMetal
+      {{ _kmv_ver.split('.')[:2] | join('.') }}.
+  vars:
+    _kmv_ver: "{{ _op.version | default('', true) | regex_replace('^v', '') }}"
+  when: _op.how != 'none' and (_kmv_ver | kmv_version_status(kmv_target_kmetal)) == 'minor'
+
+- name: version | verdicts
+  kmv_record:
+    group: version
+    verdicts: >-
+      {%- set v = [] -%}
+      {%- set t = kmv_target_kmetal -%}
+      {%- set ver = _op.version | regex_replace('^v', '') -%}
+      {%- set st = ver | kmv_version_status(t) -%}
+      {%- if _op.how == 'none' -%}
+      {%-   set _ = v.append({'level': 'WARN', 'msg': 'operator not found (see the operator group): kMetal version unknown; these playbooks validate kMetal ' ~ t}) -%}
+      {%- elif not ver -%}
+      {%-   set _ = v.append({'level': 'WARN', 'msg': 'operator chart version unknown; these playbooks validate kMetal ' ~ t}) -%}
+      {%- elif st == 'match' -%}
+      {%-   set _ = v.append({'level': 'PASS', 'msg': 'operator chart ' ~ ver ~ ' matches the validated kMetal ' ~ t}) -%}
+      {%- elif st == 'prerelease' -%}
+      {%-   set _ = v.append({'level': 'PASS', 'msg': 'operator chart ' ~ ver ~ ' is a pre-release of the validated kMetal ' ~ t}) -%}
+      {%-   set _ = v.append({'level': 'INFO', 'msg': 'operator chart ' ~ ver ~ ' is a pre-release; the final ' ~ t ~ ' release is the validated one'}) -%}
+      {%- else -%}
+      {%-   set _ = v.append({'level': 'WARN', 'msg': 'operator chart is ' ~ ver ~ '; these playbooks validate kMetal ' ~ t}) -%}
+      {%- endif -%}
+      {{ v }}

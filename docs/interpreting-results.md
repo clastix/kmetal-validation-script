@@ -36,7 +36,8 @@ group's full rules are in [Under cluster checks](undercluster-checks.md) and
 | `no IPAddressPool tenant-cp-pool` | The operator did not create the pool from `loadBalancer.tenantControlPlanes` | Check the KMetal components and the operator logs; tenant control planes get no address until it exists |
 | `component X is Pending/Failed: …` | The first non-Ready component blocks the ones after it | Read the message; check the Flux object of that component in `kmetal-flux` |
 | `operator not found` | Installed in another namespace, or from a renamed chart | `helm list -A \| grep kmetal`; set `kmv_operator_namespace`, `kmv_operator_release` or `kmv_operator_chart` |
-| `operator chart is X; these playbooks validate kMetal 1.0.1` (WARN) | Different kMetal version | Results may not match that version's rules; interpret them with care |
+| `ERROR ... kMetal X is a different minor release: this kmetal-validate release validates kMetal 1.0.1 only` (run stopped) | kMetal minor release differs from 1.0 (for example 1.1.0) | Run the kmetal-validate release built for that kMetal minor release |
+| `operator chart is X; these playbooks validate kMetal 1.0.1` (WARN) | Another 1.0.x release or pre-release, or a version that is not X.Y.Z | Results may not match that version's rules; interpret them with care |
 | `loadBalancer.<role> … is not in any IPAddressPool` | Spec and MetalLB pools drifted | Let the operator reconcile, or fix the spec |
 | `Service from pool … got no EXTERNAL-IP` | Pool exhausted, or the MetalLB controller is unhealthy | `kubectl get ipaddresspool -n kmetal-metallb -o yaml`; free addresses |
 | `no VolumeSnapshotClass for driver …` | CSI driver without snapshot support, or the class is missing | Install the snapshot class for the platform storage driver |

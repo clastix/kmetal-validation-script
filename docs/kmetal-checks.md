@@ -32,8 +32,9 @@ A short version of each group's section is built in:
 - **SSH probes** run only when the inventory lists nodes, with `delegate_to`: interfaces on
   network nodes, and pool addresses fetched from a control plane. An unreachable node gives a
   FAIL verdict, not an aborted run.
-- **Ordering.** The two end-to-end groups, `e2e` and `e2e-tenants`, run last. They are
-  skipped when an earlier platform group failed, unless `-e kmv_force_e2e=true`.
+- **Ordering.** The `version` group runs first. The two end-to-end groups, `e2e` and
+  `e2e-tenants`, run last. They are skipped when an earlier group failed, unless
+  `-e kmv_force_e2e=true`.
 - **Cleanup.** An `always` block at the end deletes everything labelled with the run ID
   ([Resources and cleanup](resources-and-cleanup.md)).
 
@@ -41,6 +42,18 @@ Namespaces used: `kmetal-operator-system`, `kmetal-flux`, `kmetal-metallb`, `sys
 `kmetal-capi-providers`, `kmetal-image-builder`.
 
 ## Groups
+
+### version
+
+Runs first, before every other group, and also with `--tags`. The other groups follow the
+rules of the validated release, so a platform on another minor release stops the run here,
+with an ERROR, instead of producing misleading results further down. No other check runs and
+no summary is printed; the exit code is 2. `--skip-tags version` bypasses the gate, at your
+own risk.
+
+| Check | How | Severity |
+|---|---|---|
+| Version | The kmetal-operator chart version, from Helm or from the HelmRelease history (the operator is located as in [operator](#operator)), is `1.0.1`. A pre-release of 1.0.1 (`1.0.1-rc10`) also passes, with an INFO | Hard stop (ERROR) when the chart is from another minor release (`1.1.0`, `0.9.0`). WARN for another 1.0.x release or pre-release (`1.0.2`, `1.0.2-rc1`) or a version that is not X.Y.Z |
 
 ### platform
 
@@ -55,7 +68,6 @@ Namespaces used: `kmetal-operator-system`, `kmetal-flux`, `kmetal-metallb`, `sys
 | Check | How | Severity |
 |---|---|---|
 | Installation | `helm list` (every release state, with flags Helm 3 and Helm 4 both accept) in `kmetal-operator-system`, then in `kmetal-flux`: the first release named `kmetal-operator`, named `<namespace>-kmetal-operator` (the name Flux's helm-controller gives it), or installing the `kmetal-operator` chart. Its status must be `deployed`; the operator pods are then looked for in the release's namespace. If no release is visible, a Flux HelmRelease object in `kmetal-flux` (matched by name, `releaseName` or chart name) is accepted: GitOps install | PASS if a deployed release or a HelmRelease is found; FAIL if the release is not `deployed`, or if nothing is found |
-| Version | The chart version, from Helm or from the HelmRelease history, is `1.0.1`. A pre-release of 1.0.1 (`1.0.1-rc10`) also passes, with an INFO | WARN otherwise |
 | Operator pods | Every pod in the release's target namespace is Running with all containers ready, or Succeeded | FAIL |
 | Flux objects | Every HelmRelease, Kustomization and OCIRepository in `kmetal-flux` has `Ready=True`; failing ones are listed with their message | FAIL |
 | Cluster-wide pods | Pods anywhere neither Running-and-ready nor Completed (the run's own namespaces excluded) | WARN, with up to 15 listed |

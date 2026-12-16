@@ -29,7 +29,7 @@ flowchart LR
     kc[admin kubeconfig] --> km
     subgraph km[kmetal.yml]
         direction TB
-        spec[read the KMetal resource] --> checks2[platform checks<br/>operator, MetalLB, storage, labels, providers]
+        ver[check the kMetal version] --> spec[read the KMetal resource] --> checks2[platform checks<br/>operator, MetalLB, storage, labels, providers]
         checks2 --> e2e[end-to-end tests<br/>1 tenant x 2 environments<br/>2 tenants x 1 environment]
     end
     uc --> km
@@ -62,7 +62,9 @@ The phases are independent:
   end of the run. Changes on the nodes are limited to a test tunnel device that lives a few
   seconds. See [Resources and cleanup](resources-and-cleanup.md).
 - **Version-scoped.** The rules follow the kMetal **1.0.1** documentation. The operator chart
-  version is read: `1.0.1` and its pre-releases pass, anything else is a WARN.
+  version is read: `1.0.1` and its pre-releases pass, another 1.0.x release or pre-release is a
+  WARN, and another minor release (`1.1.0`) stops the run before any other check: use the
+  kmetal-validate release for it.
 
 ## Severities
 

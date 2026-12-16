@@ -4,7 +4,7 @@
 
 kmv_help_groups:
   undercluster: [connectivity, topology, addressing, hardware, os, interfaces, netplan, mesh, internet, encap]
-  kmetal: [platform, operator, metallb, storage, nodes, providers, tenancy, capi, kubevirt, crds, e2e, e2e-tenants]
+  kmetal: [version, platform, operator, metallb, storage, nodes, providers, tenancy, capi, kubevirt, crds, e2e, e2e-tenants]
 
 kmv_help_commands:
   undercluster: "playbooks/undercluster.yml - compare the nodes with the inventory over SSH (sudo)"
@@ -180,6 +180,20 @@ kmv_help:
       WARN  the other encapsulation module missing
       Needs inventory, SSH; creates kvtest0 for a few seconds
 
+  kmetal:version: |
+    version - kMetal release against the one these playbooks validate (runs first, always)
+
+      Reads the kmetal-operator chart version (Helm release, else the Flux HelmRelease
+      history) and compares it with kMetal 1.0.1 (kmv_target_kmetal).
+
+      STOP  chart from another kMetal minor release (1.1.0, 0.9.0): the run ends with an
+            ERROR before any other check; use the kmetal-validate release for that minor
+            release. Bypass at your own risk: --skip-tags version
+      PASS  chart 1.0.1 or a 1.0.1 pre-release (with an INFO)
+      WARN  another 1.0.x release or pre-release (1.0.2, 1.0.2-rc1); version not X.Y.Z or
+            unknown; operator not found
+      Needs kubeconfig
+
   kmetal:platform: |
     platform - KMetal resource and its components
 
@@ -191,20 +205,19 @@ kmv_help:
       Needs kubeconfig
 
   kmetal:operator: |
-    operator - kmetal-operator release, version and Flux delivery
+    operator - kmetal-operator release, pods and Flux delivery
 
       Finds the operator as a Helm release in kmetal-operator-system, then kmetal-flux:
       named kmetal-operator, <namespace>-kmetal-operator (Flux naming), or installing the
       kmetal-operator chart (any release state; works with Helm 3 and Helm 4). Without
-      one, a Flux HelmRelease object in kmetal-flux (GitOps install). Checks its chart
-      version against kMetal 1.0.1, its pods, every HelmRelease, Kustomization and
-      OCIRepository in kmetal-flux, and pods anywhere in the cluster.
+      one, a Flux HelmRelease object in kmetal-flux (GitOps install). Checks its pods,
+      every HelmRelease, Kustomization and OCIRepository in kmetal-flux, and pods
+      anywhere in the cluster. Its chart version is the version group.
 
-      PASS  Helm release deployed, or Flux HelmRelease present; chart 1.0.1 or a 1.0.1
-            pre-release (with an INFO)
+      PASS  Helm release deployed, or Flux HelmRelease present
       FAIL  operator not found; release not deployed; operator pods not ready; a Flux
             object not Ready
-      WARN  chart version not 1.0.1; pods outside Running/Completed elsewhere
+      WARN  pods outside Running/Completed elsewhere
       Needs kubeconfig
 
   kmetal:metallb: |
