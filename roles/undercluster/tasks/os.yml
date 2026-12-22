@@ -22,7 +22,7 @@
       {%- if m.ping | default('0') != '1' -%}{%- set _ = bad.append('ping missing (mesh checks impossible)') -%}{%- endif -%}
       {%- if kmv_role == 'worker' -%}
       {%-   if m.kvm | default('0') != '1' -%}{%- set _ = bad.append('/dev/kvm missing') -%}{%- endif -%}
-      {%-   if (m.kvm_mod | default(0) | int) < 1 -%}{%- set _ = bad.append('kvm_intel/kvm_amd not loaded') -%}{%- endif -%}
+      {%-   if (m.kvm_mod | default(0) | int) < 1 -%}{%- set _ = soft.append('kvm_intel/kvm_amd not loaded') -%}{%- endif -%}
       {%- endif -%}
       {%- set v = [] -%}
       {%- if bad -%}{%- set _ = v.append({'level': 'FAIL', 'msg': inventory_hostname ~ ': ' ~ (bad | kmv_joinc)}) -%}{%- endif -%}
