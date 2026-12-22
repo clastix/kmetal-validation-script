@@ -111,11 +111,12 @@ kmv_help:
       not loaded. Any other state passes, including apparmor.service running.
 
       FAIL  swap on; net.ipv4.ip_forward != 1; ping missing;
-            on workers: /dev/kvm missing or kvm_intel/kvm_amd not loaded;
+            on workers: /dev/kvm missing;
             AppArmor module on, restrict_unprivileged_userns=1 and no unprivileged_userns
             profile loaded
       WARN  fs.inotify.max_user_instances < 8192; br_netfilter not loaded;
-            conntrack, socat or curl missing; clock not NTP-synchronised
+            conntrack, socat or curl missing; clock not NTP-synchronised;
+            on workers: kvm_intel/kvm_amd not loaded
       Needs inventory, SSH
 
   undercluster:interfaces: |

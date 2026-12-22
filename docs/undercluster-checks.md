@@ -83,7 +83,8 @@ play (`meta: end_host`); the other nodes go on.
 | Swap off | no active swap (`SwapTotal` is 0) | FAIL |
 | IP forwarding | `net.ipv4.ip_forward=1` | FAIL |
 | `ping` present | needed by the mesh checks | FAIL |
-| Virtualisation (workers) | `/dev/kvm` exists and `kvm_intel` or `kvm_amd` is loaded | FAIL |
+| Virtualisation device (workers) | `/dev/kvm` exists | FAIL |
+| Virtualisation module (workers) | `kvm_intel` or `kvm_amd` is loaded | WARN |
 | AppArmor and unprivileged user namespaces | Reported on its own line. The broken combination is the AppArmor module on (`/sys/module/apparmor/parameters/enabled` = `Y`), the restriction on (`kernel.apparmor_restrict_unprivileged_userns=1`) and the `unprivileged_userns` profile not listed in `/sys/kernel/security/apparmor/profiles`: unprivileged user namespaces are then denied. Any other state passes, including `apparmor.service` running | FAIL on the broken combination; WARN when the restriction is on and the profile list cannot be read; PASS otherwise |
 | inotify | `fs.inotify.max_user_instances` ≥ 8192: the platform plus one control plane per tenant exceed the default, and controllers crash-loop without a clear error | WARN |
 | `br_netfilter` | `/proc/sys/net/bridge/bridge-nf-call-iptables` exists | WARN |
