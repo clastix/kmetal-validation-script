@@ -60,7 +60,11 @@ group's full rules are in [Under cluster checks](undercluster-checks.md) and
 | `… overlaps provider subnet …` | Two provider networks share addresses | Give each provider network its own block |
 | `frames would be tagged twice` (WARN) | Kernel VLAN device plus a `vlanID` in the subnet | Set `vlanID: 0` for kernel VLAN sub-interfaces |
 | `a … member created a namespace with no capsule.clastix.io/tenant label` | `multiTenancy.users` does not match Capsule's configuration | Align `spec.multiTenancy.users` |
-| `osArtifact tag X: OSArtifact … Error` | Golden image build failed | Rebuild the OSArtifact; that version is unusable until it is Ready with a Bound golden PVC |
+| `osArtifact tag X: Artifact … not usable` | The image is not Ready, is deprecated or was not delivered | Read the reason in the message; fix or rebuild the image-builder `Artifact` |
+| `no usable image for Kubernetes X` | No image-builder `Artifact` for that Kubernetes minor | Build an `Artifact` with that version, or set `kmv_e2e_k8s_version` to a version listed in the message |
+| `N VM(s) cannot live migrate` | PVCs created `ReadWriteOnce`, usually before live migration was enabled | Roll the Machines, recreate the tenant PVCs |
+| `VMI … is not LiveMigratable` | KubeVirt refuses to migrate the worker; the message carries its reason | Usually a disk that is not `ReadWriteMany`: see the `migration` group |
+| `VMI … did not migrate` | The migration failed or its target pod was not scheduled; the message carries the reason | Check the free capacity and CPU model of the other compute nodes, and shared access to the volume |
 
 ## End-to-end
 

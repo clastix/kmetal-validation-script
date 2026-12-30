@@ -1,5 +1,5 @@
 ---
-# End-to-end tests. Two scenarios, selected by tag:
+# End-to-end tests. Three scenarios, selected by tag:
 #   e2e          one tenant, two environments (a, b) on the same subnet CIDR
 #   e2e-tenants  two tenants (t1, t2), one environment each, on the same subnet CIDR
 # Both set up their environments and apply their clusters first; then all clusters are
@@ -10,9 +10,10 @@
   ansible.builtin.set_fact:
     _e2e_do_envs: "{{ ('all' in ansible_run_tags or 'e2e' in ansible_run_tags) and 'e2e' not in ansible_skip_tags }}"
     _e2e_do_tenants: "{{ ('all' in ansible_run_tags or 'e2e-tenants' in ansible_run_tags) and 'e2e-tenants' not in ansible_skip_tags }}"
+    _e2e_want_migration: "{{ ('all' in ansible_run_tags or 'e2e-migration' in ansible_run_tags) and 'e2e-migration' not in ansible_skip_tags }}"
     _e2e_fails_before: >-
       {{ ansible_facts.kmv_results | default([]) | selectattr('level', 'eq', 'FAIL')
-         | selectattr('group', 'in', ['platform', 'operator', 'metallb', 'storage', 'nodes', 'providers', 'tenancy', 'capi', 'kubevirt', 'crds'])
+         | selectattr('group', 'in', ['platform', 'operator', 'metallb', 'storage', 'nodes', 'providers', 'tenancy', 'capi', 'kubevirt', 'migration', 'crds'])
          | list | length }}
     _e2e_envs: {}
     _e2e_ok: {}
@@ -21,16 +22,28 @@
     _e2e_tk: {}
     _e2e_ips: {}
 
+- name: e2e | scenario e2e-migration needs the feature
+  ansible.builtin.set_fact:
+    _e2e_do_migration: "{{ _e2e_want_migration and kmv_live_migration }}"
+
+- name: e2e-migration | not enabled
+  kmv_record:
+    group: e2e-migration
+    verdicts:
+      - level: INFO
+        msg: "spec.features.liveMigration is not enabled: live migration not tested"
+  when: _e2e_want_migration and not kmv_live_migration
+
 - name: e2e | skipped after earlier failures
   kmv_record:
     group: e2e
     verdicts:
       - level: WARN
         msg: "end-to-end tests skipped: {{ _e2e_fails_before }} failures above (use -e kmv_force_e2e=true to run anyway)"
-  when: (_e2e_do_envs or _e2e_do_tenants) and _e2e_fails_before | int > 0 and not kmv_force_e2e | bool
+  when: (_e2e_do_envs or _e2e_do_tenants or _e2e_do_migration) and _e2e_fails_before | int > 0 and not kmv_force_e2e | bool
 
 - name: e2e | run
-  when: (_e2e_do_envs or _e2e_do_tenants) and (_e2e_fails_before | int == 0 or kmv_force_e2e | bool)
+  when: (_e2e_do_envs or _e2e_do_tenants or _e2e_do_migration) and (_e2e_fails_before | int == 0 or kmv_force_e2e | bool)
   block:
     - name: e2e | prepare
       ansible.builtin.import_tasks: prepare.yml
@@ -39,36 +52,50 @@
       ansible.builtin.include_tasks:
         file: scenario_envs_setup.yml
         apply:
-          tags: [e2e, e2e-tenants]
+          tags: [e2e, e2e-tenants, e2e-migration]
       when: _e2e_ready and _e2e_do_envs
 
     - name: e2e | scenario e2e-tenants, setup
       ansible.builtin.include_tasks:
         file: scenario_tenants_setup.yml
         apply:
-          tags: [e2e, e2e-tenants]
+          tags: [e2e, e2e-tenants, e2e-migration]
       when: _e2e_ready and _e2e_do_tenants
+
+    - name: e2e | scenario e2e-migration, setup
+      ansible.builtin.include_tasks:
+        file: scenario_migration_setup.yml
+        apply:
+          tags: [e2e, e2e-tenants, e2e-migration]
+      when: _e2e_ready and _e2e_do_migration
 
     - name: e2e | wait for every tenant cluster
       ansible.builtin.include_tasks:
         file: wait_clusters.yml
         apply:
-          tags: [e2e, e2e-tenants]
+          tags: [e2e, e2e-tenants, e2e-migration]
       when: _e2e_applied | length > 0
 
     - name: e2e | scenario e2e, checks
       ansible.builtin.include_tasks:
         file: scenario_envs_checks.yml
         apply:
-          tags: [e2e, e2e-tenants]
+          tags: [e2e, e2e-tenants, e2e-migration]
       when: "'a' in _e2e_applied or 'b' in _e2e_applied"
 
     - name: e2e | scenario e2e-tenants, checks
       ansible.builtin.include_tasks:
         file: scenario_tenants_checks.yml
         apply:
-          tags: [e2e, e2e-tenants]
+          tags: [e2e, e2e-tenants, e2e-migration]
       when: "'t1' in _e2e_applied or 't2' in _e2e_applied"
+
+    - name: e2e | scenario e2e-migration, checks
+      ansible.builtin.include_tasks:
+        file: scenario_migration_checks.yml
+        apply:
+          tags: [e2e, e2e-tenants, e2e-migration]
+      when: "'m' in _e2e_up"
 
   always:
     - name: e2e | Delete the tenant Service web, which releases the EIP

@@ -1,7 +1,10 @@
 ---
 # Cluster _e2e_envs[key].cluster in its environment, from ClusterClass kmv_cc at version
-# _e2e_tag: controlPlane exposed as LoadBalancer, machineSize, osImage (the OSArtifact),
-# network.subnet primary, each set only when the ClusterClass declares the variable.
+# _e2e_tag, on the dedicated etcd kMetal creates for every new Cluster (no DataStore is named
+# here): controlPlane exposed as LoadBalancer, machineSize,
+# osImage (the Artifact), machineStorage (the ClusterClass defaults, unless the environment sets storage), network.subnet
+# primary, each set only when the ClusterClass declares the variable, inline (spec.variables) or
+# through its runtime extension (status.variables).
 
 - name: cluster {{ key }} | Read the variables ClusterClass {{ kmv_cc }} declares
   ansible.builtin.command: kubectl get clusterclasses.cluster.x-k8s.io {{ kmv_cc }} -n {{ kmv_ns_capi }} -o json
@@ -13,11 +16,12 @@
   ansible.builtin.set_fact:
     _ca_vars: >-
       {%- set cc = (_ca_cc.stdout | from_json) if _ca_cc.rc == 0 else {} -%}
-      {%- set declared = cc.spec.variables | default([], true) | map(attribute='name') | list -%}
+      {%- set declared = (cc.spec.variables | default([], true) + cc.status.variables | default([], true)) | map(attribute='name') | list -%}
       {%- set out = [] -%}
-      {%- if 'controlPlane' in declared -%}{%- set _ = out.append({'name': 'controlPlane', 'value': {'dataStoreName': kmv_e2e_datastore, 'network': {'serviceType': 'LoadBalancer'}}}) -%}{%- endif -%}
+      {%- if 'controlPlane' in declared -%}{%- set _ = out.append({'name': 'controlPlane', 'value': {'network': {'serviceType': 'LoadBalancer'}}}) -%}{%- endif -%}
       {%- if 'machineSize' in declared -%}{%- set _ = out.append({'name': 'machineSize', 'value': kmv_e2e_machine_size}) -%}{%- endif -%}
       {%- if 'osImage' in declared -%}{%- set _ = out.append({'name': 'osImage', 'value': {'artifactName': _e2e_artifact}}) -%}{%- endif -%}
+      {%- if 'machineStorage' in declared -%}{%- set _ = out.append({'name': 'machineStorage', 'value': _e2e_envs[key].storage | default({})}) -%}{%- endif -%}
       {%- if 'network' in declared -%}{%- set _ = out.append({'name': 'network', 'value': {'subnet': 'primary'}}) -%}{%- endif -%}
       {{ out }}
     _ca_wclass: >-

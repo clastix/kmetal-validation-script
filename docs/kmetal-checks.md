@@ -4,7 +4,7 @@
 
 ```bash
 ansible-playbook [-i inventory/<site>] playbooks/kmetal.yml [-e kmv_kubeconfig=admin.conf] \
-    [--skip-tags e2e,e2e-tenants | --tags e2e,e2e-tenants] [--tags …] [--skip-tags …]
+    [--skip-tags e2e,e2e-tenants,e2e-migration | --tags e2e,e2e-tenants,e2e-migration] [--tags …] [--skip-tags …]
 ```
 
 The playbook follows the kMetal *platform validation* procedure and extends it with functional
@@ -33,7 +33,7 @@ A short version of each group's section is built in:
   network nodes, and pool addresses fetched from a control plane. An unreachable node gives a
   FAIL verdict, not an aborted run.
 - **Ordering.** The `version` group runs first. The two end-to-end groups, `e2e` and
-  `e2e-tenants`, run last. They are skipped when an earlier group failed, unless
+  `e2e-tenants` and `e2e-migration`, run last. They are skipped when an earlier group failed, unless
   `-e kmv_force_e2e=true`.
 - **Cleanup.** An `always` block at the end deletes everything labelled with the run ID
   ([Resources and cleanup](resources-and-cleanup.md)).
@@ -174,15 +174,31 @@ How it is performed:
 | KubeVirt | `status.phase: Deployed` in `system-kubevirt` | FAIL |
 | CDI | `status.phase: Deployed` | WARN |
 
+### migration: live migration
+
+Only when `spec.features.liveMigration.enabled`; otherwise one INFO line. A VM can move to
+another node only if all its disks are `ReadWriteMany` and it has another node to run on.
+
+| Check | Expected | If not |
+|---|---|---|
+| Tenant class | one entry of `spec.storage.tenantClaimPropertySets` has both `ReadWriteMany` and `Block`; when the field is empty, the `tenantClassName` StorageProfile lists them | FAIL (spec), WARN (StorageProfile) |
+| Platform class | the `underclusterClassName` StorageProfile lists `ReadWriteMany` + `Block` | WARN: if the backend cannot provision it, no new tenant machine boots |
+| ClusterClasses | each class that provisions root disks on a StorageClass offers `ReadWriteMany` in `storageAccessModes` | FAIL: none of its new Clusters can live migrate |
+| ClusterClass defaults | the first `storageAccessModes` entry is `ReadWriteMany` and the volume mode is `Block` | INFO: only the default of new Clusters; each Cluster can choose `ReadWriteMany` + `Block` in `machineStorage` |
+| Tenant volumes | `kubevirt-csi-driver-operator` runs with `--enable-live-migration-volumes=true` | FAIL: a tenant `ReadWriteOnce` PVC pins its VM |
+| Nodes | at least two compute nodes Ready, schedulable and with `kubevirt.io/schedulable=true` | FAIL |
+| CPU models | with the default `host-model` CPU, every compute node's model is supported by another one | WARN: VMs started there cannot migrate |
+| Existing VMs | no VM uses a PVC that is not `ReadWriteMany`, root disk or hotplugged tenant volume | INFO listing the VMs (first 10) and their PVCs. Volumes created before the feature was enabled keep their access mode: roll the Machines and recreate the tenant PVCs |
+
 ### crds
 
 | Check | How | Severity |
 |---|---|---|
-| CRDs | `clusters.cluster.x-k8s.io`, `kamajicontrolplanes.controlplane.cluster.x-k8s.io`, `virtualmachines.kubevirt.io`, `vpcclaims`, `subnetclaims`, `eipclaims` and `providernetworks` (`network.kmetal.io`), `tenants.capsule.clastix.io`, `volumesnapshots.snapshot.storage.k8s.io`, `osartifacts.build.kairos.io` | FAIL |
-| Image tags | `spec.clusterClass.values.osArtifact.tags` is not empty | FAIL: no OS image to boot tenant workers |
-| Golden images | for each tag, an `OSArtifact` in `kmetal-image-builder` whose name contains the version (`v1.36.4` matches `…-v1364-…` and `…-v1-36-4-…`) is `Ready`, and its `<name>-golden` PVC is `Bound` | FAIL: that version cannot be offered to tenants |
+| CRDs | `clusters.cluster.x-k8s.io`, `kamajicontrolplanes.controlplane.cluster.x-k8s.io`, `virtualmachines.kubevirt.io`, `vpcclaims`, `subnetclaims`, `eipclaims` and `providernetworks` (`network.kmetal.io`), `tenants.capsule.clastix.io`, `volumesnapshots.snapshot.storage.k8s.io`, `artifacts.images.kmetal.io` | FAIL |
+| OS images | at least one usable image-builder `Artifact` (`artifacts.images.kmetal.io`): `Ready`, not deprecated, booting straight into the installed system, with a delivered containerDisk or golden DataVolume | FAIL: no OS image to boot tenant workers |
+| Image tags | for each `spec.clusterClass.values.osArtifact.tags` entry (optional), a usable `Artifact` of the same Kubernetes minor | FAIL: that version cannot be offered to tenants |
 
-### e2e and e2e-tenants
+### e2e, e2e-tenants and e2e-migration
 
 The two end-to-end scenarios: one tenant with two environments, and two tenants for
 multi-tenancy segregation. See [End-to-end tests](e2e-test.md).

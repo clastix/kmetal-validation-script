@@ -22,6 +22,7 @@
 - name: e2e clusters | Collect the machines, VMIs and events of each cluster that did not come up  # noqa: risky-shell-pipe  (best-effort probes; every line reports its own result)
   ansible.builtin.shell: |
     kubectl get cluster,kamajicontrolplane,machines,vmi -n {{ _e2e_envs[item].ns }} 2>&1
+    kubectl get datastoreclaims.datastore.kmetal.io -n {{ _e2e_envs[item].ns }} 2>&1
     kubectl get events -n {{ _e2e_envs[item].ns }} --sort-by=.lastTimestamp 2>/dev/null | tail -n 10
   loop: "{{ _e2e_applied | reject('in', _e2e_up) | list }}"
   register: _wc_diag
@@ -60,3 +61,16 @@
       {%- endfor -%}
       {{ v }}
   when: _e2e_applied | select('in', ['t1', 't2']) | list | length > 0
+
+- name: e2e clusters | verdicts (e2e-migration)
+  kmv_record:
+    group: e2e-migration
+    verdicts: >-
+      {%- set v = [] -%}
+      {%- for k in _e2e_applied if k in ['m'] -%}
+      {%-   set e = _e2e_envs[k] -%}
+      {%-   set _ = v.append({'level': 'PASS', 'msg': 'Cluster ' ~ e.ns ~ '/' ~ e.cluster ~ ' available, ' ~ e.workers ~ ' machine(s) Running'} if k in _e2e_up
+                            else {'level': 'FAIL', 'msg': 'Cluster ' ~ e.ns ~ '/' ~ e.cluster ~ ' not available in ' ~ kmv_timeout_cluster}) -%}
+      {%- endfor -%}
+      {{ v }}
+  when: _e2e_applied | select('in', ['m']) | list | length > 0

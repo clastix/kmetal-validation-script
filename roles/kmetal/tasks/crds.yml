@@ -1,6 +1,6 @@
 ---
-# crds: the CRDs tenants rely on exist; every osArtifact tag has a Ready OSArtifact in
-# kmetal-image-builder whose <name>-golden PVC is Bound.
+# crds: the CRDs tenants rely on exist; image-builder has a usable Artifact, and one for every
+# osArtifact tag.
 
 - name: crds | Read the installed CRDs
   ansible.builtin.command: kubectl get crd -o jsonpath={.items[*].metadata.name}
@@ -20,20 +20,18 @@
       {%- for c in ['clusters.cluster.x-k8s.io', 'kamajicontrolplanes.controlplane.cluster.x-k8s.io', 'virtualmachines.kubevirt.io',
                     'vpcclaims.network.kmetal.io', 'subnetclaims.network.kmetal.io', 'eipclaims.network.kmetal.io',
                     'providernetworks.network.kmetal.io', 'tenants.capsule.clastix.io', 'volumesnapshots.snapshot.storage.k8s.io',
-                    'osartifacts.build.kairos.io'] -%}
+                    'artifacts.images.kmetal.io'] -%}
       {%-   set _ = v.append({'level': 'PASS', 'msg': 'CRD ' ~ c} if c in have else {'level': 'FAIL', 'msg': 'CRD ' ~ c ~ ' missing'}) -%}
       {%- endfor -%}
-      {%- if not kmv_tags -%}
-      {%-   set _ = v.append({'level': 'FAIL', 'msg': 'spec.clusterClass.values.osArtifact.tags is empty: no OS image to boot tenant workers'}) -%}
-      {%- endif -%}
+      {%- set versions = kmv_artifacts | kmv_artifact_versions -%}
+      {%- set _ = v.append({'level': 'PASS', 'msg': 'usable image-builder Artifacts for Kubernetes ' ~ versions | join(', ')} if versions
+                           else {'level': 'FAIL', 'msg': 'no usable image-builder Artifact: no OS image to boot tenant workers'}) -%}
       {%- for tag in kmv_tags -%}
-      {%-   set a = kmv_artifacts[tag] | default({}) -%}
-      {%-   if not a -%}
-      {%-     set _ = v.append({'level': 'FAIL', 'msg': 'osArtifact tag ' ~ tag ~ ': no OSArtifact in ' ~ kmv_ns_images}) -%}
-      {%-   elif a.phase == 'Ready' and a.golden == 'Bound' -%}
-      {%-     set _ = v.append({'level': 'PASS', 'msg': 'osArtifact tag ' ~ tag ~ ': OSArtifact ' ~ a.name ~ ' Ready, ' ~ a.name ~ '-golden Bound'}) -%}
+      {%-   set a = kmv_artifacts | kmv_artifact_for(tag) -%}
+      {%-   if a.usable | default(false) -%}
+      {%-     set _ = v.append({'level': 'PASS', 'msg': 'osArtifact tag ' ~ tag ~ ': Artifact ' ~ a.name ~ ' (' ~ a.version ~ ') Ready'}) -%}
       {%-   else -%}
-      {%-     set _ = v.append({'level': 'FAIL', 'msg': 'osArtifact tag ' ~ tag ~ ': OSArtifact ' ~ a.name ~ ' ' ~ a.phase ~ ', ' ~ a.name ~ '-golden ' ~ a.golden}) -%}
+      {%-     set _ = v.append({'level': 'FAIL', 'msg': 'osArtifact tag ' ~ tag ~ ': ' ~ (('Artifact ' ~ a.name ~ ' not usable, ' ~ a.why) if a else 'no Artifact for this Kubernetes minor')}) -%}
       {%-   endif -%}
       {%- endfor -%}
       {{ v }}

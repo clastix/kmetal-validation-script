@@ -14,7 +14,7 @@
   ansible.builtin.include_tasks:
     file: tenant.yml
     apply:
-      tags: [e2e, e2e-tenants]
+      tags: [e2e, e2e-tenants, e2e-migration]
   loop: ["kv-{{ kmv_rid }}-t1", "kv-{{ kmv_rid }}-t2"]
   loop_control:
     loop_var: _t
@@ -25,7 +25,7 @@
   ansible.builtin.include_tasks:
     file: env.yml
     apply:
-      tags: [e2e, e2e-tenants]
+      tags: [e2e, e2e-tenants, e2e-migration]
   loop: [t1, t2]
   loop_control:
     loop_var: key
@@ -35,7 +35,7 @@
   ansible.builtin.include_tasks:
     file: rbac.yml
     apply:
-      tags: [e2e, e2e-tenants]
+      tags: [e2e, e2e-tenants, e2e-migration]
   loop: [[t1, t2], [t2, t1]]
   loop_control:
     loop_var: _pair
@@ -48,7 +48,7 @@
   ansible.builtin.include_tasks:
     file: subnets.yml
     apply:
-      tags: [e2e, e2e-tenants]
+      tags: [e2e, e2e-tenants, e2e-migration]
   vars:
     _k1: t1
     _k2: t2
@@ -58,7 +58,7 @@
   ansible.builtin.include_tasks:
     file: cluster_apply.yml
     apply:
-      tags: [e2e, e2e-tenants]
+      tags: [e2e, e2e-tenants, e2e-migration]
   loop: [t1, t2]
   loop_control:
     loop_var: key

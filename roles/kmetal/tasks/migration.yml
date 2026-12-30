@@ -1,0 +1,98 @@
+---
+# migration: only when spec.features.liveMigration.enabled. New disks are ReadWriteMany + Block
+# (tenantClaimPropertySets, ReadWriteMany offered by each ClusterClass, the tenant CSI operator),
+# the storage classes declare it, and a VM has another compute node to move to. Lists the VMs
+# that existing ReadWriteOnce PVCs keep on their node.
+
+- name: migration | not enabled
+  kmv_record:
+    group: migration
+    verdicts:
+      - level: INFO
+        msg: "spec.features.liveMigration is not enabled: live migration not checked"
+  when: not kmv_live_migration
+
+- name: migration | checks
+  when: kmv_live_migration
+  block:
+    - name: migration | Read the ClusterClasses, StorageProfiles, CSI operator, nodes, CPU model, VMs and PVCs
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - kubectl get clusterclasses.cluster.x-k8s.io -A -o json
+        - kubectl get storageprofiles.cdi.kubevirt.io -o json
+        - kubectl get deployments -A -l app.kubernetes.io/name=kubevirt-csi-driver-operator -o json
+        - kubectl get nodes -l {{ kmv_compute_label }} -o json
+        - kubectl get kubevirt -n {{ kmv_ns_kubevirt }} -o jsonpath={.items[0].spec.configuration.cpuModel}
+        - kubectl get virtualmachines.kubevirt.io,virtualmachineinstances.kubevirt.io,persistentvolumeclaims -A -o json
+      register: _mg_read
+      changed_when: false
+      failed_when: false
+
+    - name: migration | verdicts
+      kmv_record:
+        group: migration
+        verdicts: >-
+          {%- set ns = namespace(lists=[]) -%}
+          {%- for i in [0, 1, 2, 3, 5] -%}
+          {%-   set r = _mg_read.results[i] -%}
+          {%-   set ns.lists = ns.lists + [(r.stdout | from_json)['items'] if r.rc == 0 else []] -%}
+          {%- endfor -%}
+          {%- set ccs, profiles, csi, nodes, objs = ns.lists -%}
+          {%- set st = kmv_km.spec.storage | default({}, true) -%}
+          {%- set sets = st.tenantClaimPropertySets | default([], true) -%}
+          {%- set v = [] -%}
+          {%- if sets -%}
+          {%-   set _ = v.append({'level': 'PASS', 'msg': 'spec.storage.tenantClaimPropertySets pairs ReadWriteMany with Block'} if sets | kmv_rwx_block
+                                 else {'level': 'FAIL', 'msg': 'spec.storage.tenantClaimPropertySets has no entry with ReadWriteMany and Block: ' ~ sets | to_json}) -%}
+          {%- endif -%}
+          {%- for field in ['underclusterClassName', 'tenantClassName'] if st[field] | default('') and not (field == 'tenantClassName' and sets) -%}
+          {%-   set sp = profiles | selectattr('metadata.name', 'eq', st[field]) | first | default({}) -%}
+          {%-   set _ = v.append({'level': 'PASS', 'msg': 'StorageProfile ' ~ st[field] ~ ' (' ~ field ~ ') offers ReadWriteMany + Block'}
+                                 if sp.status.claimPropertySets | default([], true) | kmv_rwx_block
+                                 else {'level': 'WARN', 'msg': 'StorageProfile ' ~ st[field] ~ ' (' ~ field ~ ') does not list ReadWriteMany + Block: if the backend cannot provision it, no new '
+                                       ~ ('tenant machine boots' if field == 'underclusterClassName' else 'tenant PVC binds')}) -%}
+          {%- endfor -%}
+          {%- set seen = [] -%}
+          {%- for cc in ccs -%}
+          {%-   for p in cc.spec.patches | default([], true) if (p.external | default({}, true)).settings.storageAccessModes | default('') -%}
+          {%-     set _ = seen.append(1) -%}
+          {%-     set modes = p.external.settings.storageAccessModes | from_json -%}
+          {%-     set got = (modes | first | default('none')) ~ ' + ' ~ p.external.settings.storageVolumeMode | default('Filesystem', true) -%}
+          {%-     set name = 'ClusterClass ' ~ cc.metadata.namespace ~ '/' ~ cc.metadata.name -%}
+          {%-     if 'ReadWriteMany' not in modes -%}
+          {%-       set _ = v.append({'level': 'FAIL', 'msg': name ~ ' offers only ' ~ modes | join(', ') ~ ' root disks: none of its new Clusters can live migrate; add ReadWriteMany to dataVolume.accessModes in the ClusterClass values of the KMetal resource'}) -%}
+          {%-     elif got == 'ReadWriteMany + Block' -%}
+          {%-       set _ = v.append({'level': 'PASS', 'msg': name ~ ': new root disks default to ' ~ got}) -%}
+          {%-     else -%}
+          {%-       set _ = v.append({'level': 'INFO', 'msg': name ~ ': new root disks default to ' ~ got ~ '; to live migrate, a new Cluster must choose ReadWriteMany + Block in machineStorage'}) -%}
+          {%-     endif -%}
+          {%-   endfor -%}
+          {%- endfor -%}
+          {%- if not seen -%}
+          {%-   set _ = v.append({'level': 'INFO', 'msg': 'no ClusterClass provisions root disks on a StorageClass (storageAccessModes): access mode not checked'}) -%}
+          {%- endif -%}
+          {%- set args = csi | map(attribute='spec.template.spec.containers') | flatten | map(attribute='args', default=[]) | flatten -%}
+          {%- set _ = v.append({'level': 'PASS', 'msg': 'kubevirt-csi-driver-operator backs new tenant volumes with ReadWriteMany + Block'} if '--enable-live-migration-volumes=true' in args
+                               else {'level': 'FAIL', 'msg': 'kubevirt-csi-driver-operator ' ~ ('runs without --enable-live-migration-volumes=true: a tenant ReadWriteOnce PVC pins its VM' if csi else 'Deployment not found')}) -%}
+          {%- set targets = [] -%}
+          {%- for n in nodes if n | kmv_condition == 'True' and not n.spec.unschedulable | default(false) and n.metadata.labels['kubevirt.io/schedulable'] | default('') == 'true' -%}
+          {%-   set _ = targets.append(n) -%}
+          {%- endfor -%}
+          {%- set names = targets | map(attribute='metadata.name') | join(', ') -%}
+          {%- set _ = v.append({'level': 'PASS', 'msg': targets | length ~ ' compute nodes can run VMs: ' ~ names} if targets | length > 1
+                               else {'level': 'FAIL', 'msg': 'a VM needs a second compute node to migrate to; Ready, schedulable and kubevirt.io/schedulable=true: ' ~ (names or 'none')}) -%}
+          {%- if targets | length > 1 and _mg_read.results[4].stdout | default('') in ['', 'host-model'] -%}
+          {%-   set alone = targets | kmv_unpaired_cpus -%}
+          {%-   if alone -%}
+          {%-     set _ = v.append({'level': 'WARN', 'msg': 'no other compute node supports the CPU model of ' ~ alone | join(', ') ~ ': VMs started there cannot migrate; set a common cpuModel in KubeVirt'}) -%}
+          {%-   endif -%}
+          {%- endif -%}
+          {%- set pinned = objs | kmv_pinned_vms -%}
+          {%- if pinned -%}
+          {%-   set shown = [] -%}
+          {%-   for p in pinned[:10] -%}{%- set _ = shown.append(p.vm ~ ' (' ~ p.pvcs | join(', ') ~ ')') -%}{%- endfor -%}
+          {%-   set _ = v.append({'level': 'INFO', 'msg': pinned | length ~ ' VM(s) cannot live migrate, their PVCs are not ReadWriteMany: ' ~ shown | join('; ')
+                                  ~ ((' and ' ~ (pinned | length - 10) ~ ' more') if pinned | length > 10 else '')
+                                  ~ '. To migrate them, roll the Machines (root disks) and recreate the tenant PVCs (data volumes)'}) -%}
+          {%- endif -%}
+          {{ v }}
