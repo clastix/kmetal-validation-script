@@ -69,6 +69,10 @@ group's full rules are in [Under cluster checks](undercluster-checks.md) and
 | `Artifact … not Ready (build failed)` | The build failed; the build pod's last log lines are printed above | Usually no access to the Ubuntu, Kubernetes, Docker or GitHub repositories, or a Kubernetes version that was never published: set `kmv_e2e_image_k8s_version` |
 | `Artifact … not Ready after …` | The build or the copy to the golden DataVolume is slow or stuck | Read the pods and PVCs printed above; raise `kmv_timeout_image` |
 | `image not tested: Clusters without a pinned image would switch …` | The requested version would make other Clusters use the test image | Set `kmv_e2e_image_k8s_version` to a lower patch |
+| `spec.bareMetal: … is outside cidrBlock`, `… is inside dhcpRange`, `… are both …` | Wrong address in the `KMetal` resource | Correct `spec.bareMetal` |
+| `dnsmasq (DHCP, TFTP): Deployment … not available` | Usually its node lacks the provisioning interface, or the address is already in use | `kubectl describe pod -n kmetal-beskar7 -l app.kubernetes.io/name=beskar7-boot-server-dnsmasq`; check `spec.bareMetal.placement` |
+| `boot server answers HTTP 503` | It cannot write to the OS image volume, or it does not trust the boot API yet | `kubectl logs -n kmetal-beskar7 deploy/beskar7-boot-server` |
+| `OS image volume … is Pending` | No provisioner for the class on the nodes of the boot server, often control planes | Set `spec.bareMetal.artifacts.storageClassName` to a class those nodes can mount, such as `local-path`; delete the PVC first |
 
 ## End-to-end
 

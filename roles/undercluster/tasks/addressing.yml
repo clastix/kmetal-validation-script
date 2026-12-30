@@ -40,6 +40,38 @@
       {%-   set desc = [] -%}
       {%-   for r, cidr in other.items() if cidr -%}{%- set _ = desc.append(r | replace(' ', '_') ~ '=' ~ cidr) -%}{%- endfor -%}
       {%-   if v | length == before -%}{%- set _ = v.append({'level': 'PASS', 'msg': 'no overlap with the KMetal ranges: ' ~ desc | join(' ')}) -%}{%- endif -%}
+      {%-   set bm = spec.bareMetal | default({}, true) -%}
+      {%-   if bm -%}
+      {%-     set p = bm.provisioning -%}
+      {%-     set before = v | length -%}
+      {%-     set own = [] -%}
+      {%-     for net, cfg in nets.items() -%}
+      {%-       if cfg.interface == p.interface -%}
+      {%-         set _ = own.append(net) -%}
+      {%-         if not (cfg.cidr | kmv_same_range(p.cidrBlock)) -%}
+      {%-           set _ = v.append({'level': 'FAIL', 'msg': 'bareMetal.provisioning.cidrBlock ' ~ p.cidrBlock ~ ' differs from node network ' ~ net ~ ' ' ~ cfg.cidr ~ ' on the same interface ' ~ p.interface}) -%}
+      {%-         endif -%}
+      {%-       elif cfg.cidr | kmv_overlaps(p.cidrBlock) -%}
+      {%-         set _ = v.append({'level': 'FAIL', 'msg': 'bareMetal.provisioning.cidrBlock ' ~ p.cidrBlock ~ ' overlaps node network ' ~ net ~ ' ' ~ cfg.cidr ~ ' (' ~ cfg.interface ~ '); the provisioning interface is ' ~ p.interface}) -%}
+      {%-       endif -%}
+      {%-     endfor -%}
+      {%-     for r, cidr in other.items() if cidr and cidr | kmv_overlaps(p.cidrBlock) -%}
+      {%-       set _ = v.append({'level': 'FAIL', 'msg': r ~ ' ' ~ cidr ~ ' overlaps bareMetal.provisioning.cidrBlock ' ~ p.cidrBlock}) -%}
+      {%-     endfor -%}
+      {%-     for net in own -%}
+      {%-       for n in kmv_nodes if net in n.addr -%}
+      {%-         set ip = n.addr[net] | kmv_ip -%}
+      {%-         if p.dhcpRange | kmv_contains(ip) or ip in [bm.bootAPI, bm.bootServer, p.dnsmasqAddress] -%}
+      {%-           set _ = v.append({'level': 'FAIL', 'msg': n.name ~ ' has ' ~ ip ~ ' on ' ~ net ~ ', which bareMetal uses as a boot address or inside dhcpRange ' ~ p.dhcpRange}) -%}
+      {%-         endif -%}
+      {%-       endfor -%}
+      {%-     endfor -%}
+      {%-     if not own -%}
+      {%-       set _ = v.append({'level': 'WARN', 'msg': 'no kmv_networks entry has the provisioning interface ' ~ p.interface ~ ': it is not checked on the nodes; add it, and list it in kmv_optional_networks'}) -%}
+      {%-     elif v | length == before -%}
+      {%-       set _ = v.append({'level': 'PASS', 'msg': 'the provisioning network ' ~ p.cidrBlock ~ ' matches ' ~ own | join(' ') ~ ' and overlaps nothing else'}) -%}
+      {%-     endif -%}
+      {%-   endif -%}
       {%-   for role, net in [['tenantControlPlanes', 'tenant'], ['management', 'mgmt']] -%}
       {%-     for r in spec.networking.loadBalancer[role].addresses | default([], true) -%}
       {%-       if not (r | kmv_within(nets[net].cidr)) -%}

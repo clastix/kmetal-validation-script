@@ -34,12 +34,12 @@ A short version of each group's section is built in:
   FAIL verdict, not an aborted run.
 - **Ordering.** The `version` group runs first. The two end-to-end groups, `e2e` and
   `e2e-tenants`, `e2e-migration` and `e2e-image`, run last. They are skipped when an earlier group failed, unless
-  `-e kmv_force_e2e=true`.
+  `-e kmv_force_e2e=true`. A failure of `baremetal` does not skip them: they boot VMs only.
 - **Cleanup.** An `always` block at the end deletes everything labelled with the run ID
   ([Resources and cleanup](resources-and-cleanup.md)).
 
 Namespaces used: `kmetal-operator-system`, `kmetal-flux`, `kmetal-metallb`, `system-kubevirt`,
-`kmetal-capi-providers`, `kmetal-image-builder`.
+`kmetal-capi-providers`, `kmetal-image-builder`, `kmetal-beskar7`.
 
 ## Groups
 
@@ -197,6 +197,23 @@ another node only if all its disks are `ReadWriteMany` and it has another node t
 | image-builder | the Deployment in `kmetal-image-builder` is Available, with a ready replica | FAIL |
 | kairos-operator | the Deployment, in any namespace, is Available: it runs the image builds | FAIL: Artifacts stay in `Building` |
 | Default Blueprint | `ubuntu-24.04` (`kmv_default_blueprint`) exists and is `Ready` | FAIL, with the reason |
+
+### baremetal
+
+Only when `spec.bareMetal` is set; otherwise one INFO line. It checks the setup. Enrolling and
+booting a server is left to you.
+
+| Check | How | Severity |
+|---|---|---|
+| Addresses | `bootAPI`, `bootServer`, `dnsmasqAddress`, `gateway` and `dhcpRange` are inside `provisioning.cidrBlock`; the fixed addresses are distinct and outside `dhcpRange` | FAIL |
+| Components | the Deployments `capb7-controller-manager` (boot API), `beskar7-boot-server`, `beskar7-boot-server-dnsmasq` and `kmetal-bare-metal-controller` are Available | FAIL |
+| Boot addresses | the Services of the boot API and of the boot server have the addresses of the spec; `beskar7-pool` exists and an L2Advertisement announces it on `provisioning.interface` | FAIL |
+| Servers | a pod gets HTTP 200 from `https://<bootAPI>:8082/healthz` and `http://<bootServer>/readyz`; the second also needs a writable image folder | FAIL; WARN when the pod cannot start |
+| DHCP and TFTP | dnsmasq has `dnsmasqAddress` on its provisioning leg and listens on UDP 67 and 69 | FAIL |
+| OS image volume | the PVC `beskar7-boot-server-artifacts` is `Bound`, on `artifacts.storageClassName` (default `underclusterClassName`) | FAIL; WARN for another StorageClass |
+
+The pod reaches the boot addresses through the cluster network. That a server on the provisioning
+network gets a lease and reaches them is proven only by booting one.
 
 ### crds
 

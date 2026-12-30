@@ -18,7 +18,10 @@ def _lohi(r):
     r = str(r).replace(' ', '').replace('..', '-')
     if '-' in r:
         a, b = r.split('-', 1)
-        return int(ipaddress.IPv4Address(a)), int(ipaddress.IPv4Address(b))
+        lo, hi = int(ipaddress.IPv4Address(a)), int(ipaddress.IPv4Address(b))
+        if hi < lo:
+            raise ValueError('range %s ends before it starts' % r)
+        return lo, hi
     if '/' in r:
         net = ipaddress.IPv4Network(r, strict=False)
         return int(net.network_address), int(net.broadcast_address)
@@ -364,6 +367,33 @@ def kmv_image_test_version(artifacts, requested=''):
             return {'version': '', 'why': 'no usable Artifact to stay one patch below (found: %s); set kmv_e2e_image_k8s_version'
                                           % (', '.join('v%d.%d.%d' % u for u in usable) or 'none')}
     return {'version': 'v%d.%d.%d' % want, 'why': ''}
+
+
+# --- bare metal provisioning ---------------------------------------------------------------
+
+def kmv_baremetal_ip_problems(bm):
+    """What is wrong with the addresses of KMetal spec.bareMetal: a list of sentences."""
+    net = bm.get('provisioning') or {}
+    cidr, leases = net.get('cidrBlock') or '', net.get('dhcpRange') or ''
+    if not kmv_valid_cidr(cidr):
+        return ['provisioning.cidrBlock %s is not an IPv4 CIDR' % (cidr or '(empty)')]
+    fixed = [('bootAPI', bm.get('bootAPI')), ('bootServer', bm.get('bootServer')),
+             ('dnsmasqAddress', net.get('dnsmasqAddress')), ('gateway', net.get('gateway'))]
+    out, seen = [], {}
+    if not kmv_within(leases, cidr):
+        out.append('dhcpRange %s is invalid or not inside cidrBlock %s' % (leases or '(empty)', cidr))
+    for name, ip in fixed:
+        if not kmv_valid_ip(ip or ''):
+            out.append('%s %s is not an IPv4 address' % (name, ip or '(empty)'))
+            continue
+        if not kmv_contains(cidr, ip):
+            out.append('%s %s is outside cidrBlock %s' % (name, ip, cidr))
+        if kmv_contains(leases, ip):
+            out.append('%s %s is inside dhcpRange %s: dnsmasq could lease it to a host' % (name, ip, leases))
+        if ip in seen:
+            out.append('%s and %s are both %s' % (seen[ip], name, ip))
+        seen.setdefault(ip, name)
+    return out
 
 
 # --- live migration ------------------------------------------------------------------------

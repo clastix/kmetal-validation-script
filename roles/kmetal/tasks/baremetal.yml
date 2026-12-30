@@ -1,0 +1,186 @@
+---
+# baremetal: only when spec.bareMetal is set. Its addresses are consistent; the boot API
+# (Beskar7), the boot server, dnsmasq and the bare metal controller are available; both boot
+# addresses are assigned, advertised on the provisioning interface and answer over HTTP(S) from
+# a pod; dnsmasq serves DHCP and TFTP on its own leg; the OS image volume is Bound. Booting a
+# server is not tested.
+
+- name: baremetal | not configured
+  kmv_record:
+    group: baremetal
+    verdicts:
+      - level: INFO
+        msg: "spec.bareMetal is not set: bare metal provisioning not checked"
+  when: not kmv_km.spec.bareMetal | default({}, true)
+
+- name: baremetal | checks
+  when: kmv_km.spec.bareMetal | default({}, true) | length > 0
+  block:
+    - name: baremetal | Read the Deployments, Services, dnsmasq pods, OS image volume and MetalLB pool
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - kubectl get deployments -n {{ kmv_ns_capi }} capb7-controller-manager -o json
+        - kubectl get deployments -n {{ kmv_ns_baremetal }} -o json
+        - kubectl get services -n {{ kmv_ns_capi }} capb7-controller-manager -o json
+        - kubectl get services -n {{ kmv_ns_baremetal }} beskar7-boot-server -o json
+        - kubectl get pods -n {{ kmv_ns_baremetal }} -l app.kubernetes.io/name=beskar7-boot-server-dnsmasq -o json
+        - kubectl get persistentvolumeclaims -n {{ kmv_ns_baremetal }} beskar7-boot-server-artifacts -o json
+        - kubectl get ipaddresspools.metallb.io -n {{ kmv_ns_metallb }} beskar7-pool -o json
+        - kubectl get l2advertisements.metallb.io -n {{ kmv_ns_metallb }} -o json
+      register: _bm_read
+      changed_when: false
+      failed_when: false
+
+    - name: baremetal | evaluate
+      ansible.builtin.set_fact:
+        _bm: "{{ kmv_km.spec.bareMetal }}"
+        _bm_dnsmasq: >-
+          {%- set pods = (_bm_read.results[4].stdout | from_json)['items'] if _bm_read.results[4].rc == 0 else [] -%}
+          {{ pods | select('kmv_pod_ok') | first | default({}) }}
+        _bm_ips: >-
+          {%- set out = [] -%}
+          {%- for i in [2, 3] -%}
+          {%-   set s = (_bm_read.results[i].stdout | from_json) if _bm_read.results[i].rc == 0 else {} -%}
+          {%-   set _ = out.append(((s.status | default({})).loadBalancer.ingress | default([{}], true) | first).ip | default('')) -%}
+          {%- endfor -%}
+          {{ out }}
+
+    - name: baremetal | Read the UDP sockets dnsmasq listens on
+      ansible.builtin.command: kubectl exec -n {{ kmv_ns_baremetal }} {{ _bm_dnsmasq.metadata.name }} -c dnsmasq -- cat /proc/net/udp
+      register: _bm_udp
+      changed_when: false
+      failed_when: false
+      when: _bm_dnsmasq | length > 0
+
+    - name: baremetal | verdicts on the setup
+      kmv_record:
+        group: baremetal
+        verdicts: >-
+          {%- set r = _bm_read.results -%}
+          {%- set net = _bm.provisioning -%}
+          {%- set v = [] -%}
+          {%- set problems = _bm | kmv_baremetal_ip_problems -%}
+          {%- for p in problems -%}{%- set _ = v.append({'level': 'FAIL', 'msg': 'spec.bareMetal: ' ~ p}) -%}{%- endfor -%}
+          {%- if not problems -%}
+          {%-   set _ = v.append({'level': 'PASS', 'msg': 'bootAPI ' ~ _bm.bootAPI ~ ', bootServer ' ~ _bm.bootServer ~ ', dnsmasq ' ~ net.dnsmasqAddress ~ ' and gateway ' ~ net.gateway
+                                  ~ ' are inside ' ~ net.cidrBlock ~ ', distinct and outside dhcpRange ' ~ net.dhcpRange}) -%}
+          {%- endif -%}
+          {%- set deps = ([r[0].stdout | from_json] if r[0].rc == 0 else []) + ((r[1].stdout | from_json)['items'] if r[1].rc == 0 else []) -%}
+          {%- for name, what in [['capb7-controller-manager', 'boot API (Beskar7)'], ['beskar7-boot-server', 'boot server'],
+                                 ['beskar7-boot-server-dnsmasq', 'dnsmasq (DHCP, TFTP)'], ['kmetal-bare-metal-controller', 'bare metal controller']] -%}
+          {%-   set d = deps | selectattr('metadata.name', 'eq', name) | first | default({}) -%}
+          {%-   if not d -%}
+          {%-     set _ = v.append({'level': 'FAIL', 'msg': what ~ ': Deployment ' ~ name ~ ' not found'}) -%}
+          {%-   else -%}
+          {%-     set count = (d.status | default({})).readyReplicas | default(0) -%}
+          {%-     set ok = d | kmv_condition('Available') == 'True' and count > 0 -%}
+          {%-     set _ = v.append({'level': 'PASS' if ok else 'FAIL', 'msg': what ~ ': Deployment ' ~ name ~ (' available, ' if ok else ' not available, ') ~ count ~ '/' ~ d.spec.replicas | default(1) ~ ' ready'
+                                    ~ ('' if ok or name != 'beskar7-boot-server-dnsmasq' else '; its node must have the interface ' ~ net.interface)}) -%}
+          {%-   endif -%}
+          {%- endfor -%}
+          {%- for field, name, got in [['bootAPI', 'capb7-controller-manager', _bm_ips[0]], ['bootServer', 'beskar7-boot-server', _bm_ips[1]]] -%}
+          {%-   set _ = v.append({'level': 'PASS', 'msg': 'Service ' ~ name ~ ' has the address of ' ~ field ~ ', ' ~ got} if got == _bm[field]
+                                 else {'level': 'FAIL', 'msg': 'Service ' ~ name ~ ' has ' ~ (('address ' ~ got) if got else 'no address') ~ ', expected ' ~ field ~ ' ' ~ _bm[field]}) -%}
+          {%- endfor -%}
+          {%- set ads = [] -%}
+          {%- for a in ((r[7].stdout | from_json)['items'] if r[7].rc == 0 else []) if 'beskar7-pool' in a.spec.ipAddressPools | default([], true) and net.interface in a.spec.interfaces | default([net.interface], true) -%}
+          {%-   set _ = ads.append(a.metadata.name) -%}
+          {%- endfor -%}
+          {%- if r[6].rc != 0 -%}
+          {%-   set _ = v.append({'level': 'FAIL', 'msg': 'no IPAddressPool beskar7-pool in ' ~ kmv_ns_metallb}) -%}
+          {%- else -%}
+          {%-   set _ = v.append({'level': 'PASS', 'msg': 'pool beskar7-pool is advertised on ' ~ net.interface} if ads
+                                 else {'level': 'FAIL', 'msg': 'no L2Advertisement announces beskar7-pool on ' ~ net.interface ~ ': booting hosts cannot reach the boot addresses'}) -%}
+          {%- endif -%}
+          {%- if _bm_dnsmasq -%}
+          {%-   set legs = (_bm_dnsmasq.metadata.annotations | default({}))['k8s.v1.cni.cncf.io/network-status'] | default('[]') | from_json -%}
+          {%-   set leg = legs | selectattr('interface', 'defined') | selectattr('interface', 'eq', 'net1') | map(attribute='ips', default=[]) | flatten -%}
+          {%-   set _ = v.append({'level': 'PASS', 'msg': 'dnsmasq has ' ~ net.dnsmasqAddress ~ ' on the provisioning network, on node ' ~ _bm_dnsmasq.spec.nodeName} if net.dnsmasqAddress in leg
+                                 else {'level': 'FAIL', 'msg': 'dnsmasq has ' ~ (leg | join(', ') or 'no address') ~ ' on the provisioning network, expected ' ~ net.dnsmasqAddress}) -%}
+          {%-   if _bm_udp.rc != 0 -%}
+          {%-     set _ = v.append({'level': 'WARN', 'msg': 'cannot read the sockets of dnsmasq: ' ~ _bm_udp.stderr | truncate(200)}) -%}
+          {%-   else -%}
+          {%-     for proto, port, hex in [['DHCP', 67, '0043'], ['TFTP', 69, '0045']] -%}
+          {%-       set up = _bm_udp.stdout is search('(?m)^\\s*\\d+: [0-9A-F]+:' ~ hex ~ ' ') -%}
+          {%-       set _ = v.append({'level': 'PASS' if up else 'FAIL', 'msg': 'dnsmasq ' ~ ('listens' if up else 'does not listen') ~ ' for ' ~ proto ~ ' (UDP ' ~ port ~ ')'}) -%}
+          {%-     endfor -%}
+          {%-   endif -%}
+          {%- endif -%}
+          {%- set pvc = (r[5].stdout | from_json) if r[5].rc == 0 else {} -%}
+          {%- set want = (_bm.artifacts | default({}, true)).storageClassName | default('', true) or kmv_km.spec.storage.underclusterClassName -%}
+          {%- if not pvc -%}
+          {%-   set _ = v.append({'level': 'FAIL', 'msg': 'OS image volume beskar7-boot-server-artifacts not found in ' ~ kmv_ns_baremetal}) -%}
+          {%- elif pvc.status.phase | default('') != 'Bound' -%}
+          {%-   set _ = v.append({'level': 'FAIL', 'msg': 'OS image volume beskar7-boot-server-artifacts is ' ~ pvc.status.phase | default('unknown') ~ ' (StorageClass ' ~ pvc.spec.storageClassName | default('none') ~ '); the nodes of the boot server must be able to mount it'}) -%}
+          {%- else -%}
+          {%-   set _ = v.append({'level': 'PASS', 'msg': 'OS image volume beskar7-boot-server-artifacts Bound, ' ~ pvc.status.capacity.storage | default('?') ~ ' on ' ~ pvc.spec.storageClassName | default('none')}) -%}
+          {%-   if pvc.spec.storageClassName | default('') != want -%}
+          {%-     set _ = v.append({'level': 'WARN', 'msg': 'the OS image volume is on StorageClass ' ~ pvc.spec.storageClassName | default('none') ~ ', the spec asks for ' ~ want ~ ': a PVC never moves, delete it and upload the images again'}) -%}
+          {%-   endif -%}
+          {%- endif -%}
+          {{ v }}
+
+    - name: baremetal | test namespace
+      ansible.builtin.include_tasks:
+        file: test_ns.yml
+        apply:
+          tags: [baremetal]
+      vars:
+        _tns_group: baremetal
+
+    - name: baremetal | HTTP probes
+      when: kmv_test_ns is defined
+      block:
+        - name: baremetal | Start a pod that calls the boot API and the boot server
+          kubernetes.core.k8s:
+            state: present
+            definition:
+              apiVersion: v1
+              kind: Pod
+              metadata: {name: baremetal-probe, namespace: "{{ kmv_test_ns }}", labels: "{{ {kmv_label_key: kmv_rid} }}"}
+              spec:
+                restartPolicy: Never
+                terminationGracePeriodSeconds: 1
+                containers:
+                  - name: c
+                    image: "{{ kmv_curl_image }}"
+                    command: [sh, -c]
+                    args:
+                      - |
+                        for u in https://{{ _bm.bootAPI }}:8082/healthz http://{{ _bm.bootServer }}/readyz; do
+                          echo "$(curl -sk -o /dev/null --connect-timeout 5 -m 10 --retry 2 --retry-connrefused -w '%{http_code}' $u) $u"
+                        done
+          register: _bm_pod
+          ignore_errors: true
+
+        - name: baremetal | Wait for the pod (up to 3 min)
+          ansible.builtin.command: kubectl get pod baremetal-probe -n {{ kmv_test_ns }} -o jsonpath={.status.phase}
+          register: _bm_phase
+          until: _bm_phase.stdout in ['Succeeded', 'Failed']
+          retries: 60
+          delay: 3
+          changed_when: false
+          failed_when: false
+          when: not (_bm_pod.failed | default(false))
+
+        - name: baremetal | Read its result
+          ansible.builtin.command: kubectl logs baremetal-probe -n {{ kmv_test_ns }}
+          register: _bm_log
+          changed_when: false
+          failed_when: false
+
+        - name: baremetal | verdicts on the servers
+          kmv_record:
+            group: baremetal
+            verdicts: >-
+              {%- set v = [] -%}
+              {%- if _bm_phase.stdout | default('') != 'Succeeded' -%}
+              {%-   set _ = v.append({'level': 'WARN', 'msg': 'boot API and boot server not called: the probe pod did not run (' ~ (_bm_pod.msg | default('', true) or 'image ' ~ kmv_curl_image) | truncate(200) ~ ')'}) -%}
+              {%- else -%}
+              {%-   for what, url in [['boot API', 'https://' ~ _bm.bootAPI ~ ':8082/healthz'], ['boot server', 'http://' ~ _bm.bootServer ~ '/readyz']] -%}
+              {%-     set code = (_bm_log.stdout_lines | select('search', ' ' ~ url ~ '$') | first | default('000')).split(' ') | first -%}
+              {%-     set _ = v.append({'level': 'PASS', 'msg': what ~ ' answers from inside the cluster: ' ~ url} if code == '200'
+                                       else {'level': 'FAIL', 'msg': what ~ ' ' ~ ('does not answer' if code == '000' else 'answers HTTP ' ~ code) ~ ': ' ~ url}) -%}
+              {%-   endfor -%}
+              {%- endif -%}
+              {{ v }}

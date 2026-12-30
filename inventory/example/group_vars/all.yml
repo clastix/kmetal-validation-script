@@ -16,7 +16,8 @@ kmv_networks:
 
 # The only network allowed to reach the internet from the nodes.
 kmv_internet_network: mgmt
-# Networks whose absence is a warning rather than a failure.
+# Networks whose absence is a warning rather than a failure: e.g. the bare metal provisioning
+# network, present only on the nodes that host the boot servers (docs/configuration.md).
 kmv_optional_networks: []
 
 # --- provider networks: workers only, the interface carries no IP -----------------------

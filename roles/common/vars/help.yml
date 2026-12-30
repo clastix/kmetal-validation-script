@@ -4,7 +4,7 @@
 
 kmv_help_groups:
   undercluster: [connectivity, topology, addressing, hardware, os, interfaces, netplan, mesh, internet, encap]
-  kmetal: [version, platform, operator, metallb, storage, nodes, providers, tenancy, capi, kubevirt, migration, imagebuilder, crds, e2e, e2e-tenants, e2e-migration, e2e-image]
+  kmetal: [version, platform, operator, metallb, storage, nodes, providers, tenancy, capi, kubevirt, migration, imagebuilder, baremetal, crds, e2e, e2e-tenants, e2e-migration, e2e-image]
 
 kmv_help_commands:
   undercluster: "playbooks/undercluster.yml - compare the nodes with the inventory over SSH (sudo)"
@@ -87,8 +87,12 @@ kmv_help:
       compares them with kubeOVN.podCIDR, serviceCIDR, 100.64.0.0/16 (Kube-OVN join) and
       every provider subnet, and checks that the MetalLB ranges lie inside their network
       (tenantControlPlanes in tenant, management in mgmt) and contain no node address.
+      With spec.bareMetal, the provisioning network must match kmv_networks and overlap
+      nothing else.
 
-      FAIL  any overlap; a MetalLB range outside its network or covering a node IP
+      FAIL  any overlap; a MetalLB range outside its network or covering a node IP; a node IP
+            used by bare metal provisioning
+      WARN  provisioning interface not in kmv_networks
       Needs inventory; kubeconfig optional
 
   undercluster:hardware: |
@@ -345,6 +349,20 @@ kmv_help:
 
       FAIL  a Deployment missing or not Available; Blueprint missing or not Ready
       Needs kubeconfig; ~5 s
+
+  kmetal:baremetal: |
+    baremetal - setup of bare metal provisioning
+
+      Only when spec.bareMetal is set. The boot API, boot server, dnsmasq and gateway must be
+      inside provisioning.cidrBlock, distinct and outside dhcpRange. The four Deployments must
+      be Available, both boot addresses assigned and advertised on the provisioning interface.
+      A pod calls the boot API and the boot server; dnsmasq must listen for DHCP and TFTP. The
+      OS image volume must be Bound. Booting a server is not tested.
+
+      FAIL  any of the above
+      WARN  probe pod not started; OS image volume on another StorageClass than the spec
+      INFO  spec.bareMetal not set
+      Needs kubeconfig; ~30 s
 
   kmetal:crds: |
     crds - tenant-facing APIs and OS images
