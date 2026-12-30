@@ -2,5 +2,6 @@
 # Ansible collections:
 #   ansible-galaxy collection install -r requirements.yml -p ./collections
 collections:
-  - name: kubernetes.core
-    version: ">=5.0.0"
+  - name: https://github.com/ansible-collections/kubernetes.core.git
+    type: git
+    version: a58580960110c95154d925dda47f7bfa1ac4aea5 # 7.0.0
