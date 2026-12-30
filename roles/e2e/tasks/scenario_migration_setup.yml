@@ -14,7 +14,7 @@
   ansible.builtin.include_tasks:
     file: tenant.yml
     apply:
-      tags: [e2e, e2e-tenants, e2e-migration]
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
   vars:
     _t: "{{ _e2e_envs.m.tenant }}"
     _grp: e2e-migration
@@ -23,7 +23,7 @@
   ansible.builtin.include_tasks:
     file: env.yml
     apply:
-      tags: [e2e, e2e-tenants, e2e-migration]
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
   vars:
     key: m
   when: _e2e_tenant_ok[_e2e_envs.m.tenant] | default(false)
@@ -32,7 +32,7 @@
   ansible.builtin.include_tasks:
     file: cluster_apply.yml
     apply:
-      tags: [e2e, e2e-tenants, e2e-migration]
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
   vars:
     key: m
   when: _e2e_ok.m | default(false)

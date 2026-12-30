@@ -1,0 +1,170 @@
+---
+# Scenario e2e-image, setup: Blueprint kv-<id>-image, the default Blueprint plus a package and a
+# file written from a build argument; an Artifact built from it and delivered as a golden
+# DataVolume; tenant kv-<id>-i with its environment. The build goes on while the clusters of the
+# other scenarios come up. Sets _im_applied.
+
+- name: e2e-image | Read the default Blueprint, the ClusterClass and the platform StorageProfile
+  ansible.builtin.command: "{{ item }}"
+  loop:
+    - kubectl get blueprints.images.kmetal.io {{ kmv_default_blueprint }} -o json
+    - kubectl get clusterclasses.cluster.x-k8s.io {{ kmv_cc }} -n {{ kmv_ns_capi }} -o json
+    - kubectl get storageprofiles.cdi.kubevirt.io {{ kmv_km.spec.storage.underclusterClassName }} -o json
+  register: _im_read
+  changed_when: false
+  failed_when: false
+
+- name: e2e-image | what was read
+  ansible.builtin.set_fact:
+    _im_bp: "{{ (_im_read.results[0].stdout | from_json) if _im_read.results[0].rc == 0 else {} }}"
+    _im_cc: "{{ (_im_read.results[1].stdout | from_json) if _im_read.results[1].rc == 0 else {} }}"
+    _im_sp: "{{ (_im_read.results[2].stdout | from_json) if _im_read.results[2].rc == 0 else {} }}"
+
+- name: e2e-image | Read the Dockerfile of the default Blueprint
+  ansible.builtin.command: >-
+    kubectl get {{ _im_bp.spec.dockerfileRef.kind | default('ConfigMap') }} {{ _im_bp.spec.dockerfileRef.name }} -n {{ kmv_ns_images }} -o json
+  register: _im_docker
+  changed_when: false
+  failed_when: false
+  when: _im_bp | length > 0
+
+- name: e2e-image | build parameters
+  ansible.builtin.set_fact:
+    _im_name: "kv-{{ kmv_rid }}-image"
+    _im_target: "{{ kmv_artifacts | kmv_image_test_version(kmv_e2e_image_k8s_version) }}"
+    _im_dockerfile: >-
+      {%- set o = (_im_docker.stdout | from_json) if _im_docker.rc | default(1) == 0 else {} -%}
+      {%- set text = (o.data | default({}, true))[_im_bp.spec.dockerfileRef.key | default('Dockerfile')] | default('') -%}
+      {{ text | b64decode if o.kind | default('') == 'Secret' else text }}
+    _im_cfg: >-
+      {%- set declared = (_im_cc.spec.variables | default([], true) + _im_cc.status.variables | default([], true)) | map(attribute='name') | list -%}
+      {%- set s = namespace(v={}) -%}
+      {%- for p in _im_cc.spec.patches | default([], true) if (p.external | default({}, true)).settings.storageTiers | default('') -%}
+      {%-   set s.v = p.external.settings -%}
+      {%- endfor -%}
+      {{ {'pinnable': 'osImage' in declared, 'size': s.v.storageTiers | default('["30Gi"]') | from_json | first,
+          'mode': s.v.storageVolumeMode | default('Filesystem', true), 'vsc': _im_sp.status.snapshotClass | default('')} }}
+
+- name: e2e-image | why it cannot run
+  ansible.builtin.set_fact:
+    _im_stop: >-
+      {%- if not _im_dockerfile | trim -%}
+      {{ {'level': 'FAIL', 'msg': 'cannot read the Dockerfile of the default Blueprint ' ~ kmv_default_blueprint} }}
+      {%- elif not _im_cfg.vsc -%}
+      {{ {'level': 'FAIL', 'msg': 'StorageProfile ' ~ kmv_km.spec.storage.underclusterClassName ~ ' has no snapshotClass: no golden DataVolume can be made'} }}
+      {%- elif not _im_cfg.pinnable -%}
+      {{ {'level': 'WARN', 'msg': 'image not tested: ClusterClass ' ~ kmv_cc ~ ' has no osImage variable to choose it; set kmv_e2e_clusterclass'} }}
+      {%- elif not _im_target.version -%}
+      {{ {'level': 'WARN', 'msg': 'image not tested: ' ~ _im_target.why} }}
+      {%- else -%}
+      {{ {} }}
+      {%- endif -%}
+
+- name: e2e-image | not run
+  kmv_record:
+    group: e2e-image
+    verdicts: ["{{ _im_stop }}"]
+  when: _im_stop | length > 0
+
+- name: e2e-image | build
+  when: _im_stop | length == 0
+  block:
+    - name: e2e-image | from here on there is something to clean up
+      ansible.builtin.set_fact:
+        kmv_created: true
+
+    - name: e2e-image | Create the Blueprint {{ _im_name }} (the default one plus the package jq and /etc/kmetal-validate.conf)
+      kubernetes.core.k8s:
+        state: present
+        resource_definition:
+          # kairos-operator creates its own ConfigMap named like the Artifact: use another name.
+          - apiVersion: v1
+            kind: ConfigMap
+            metadata: {name: "{{ _im_name }}-dockerfile", namespace: "{{ kmv_ns_images }}", labels: "{{ {kmv_label_key: kmv_rid} }}"}
+            data:
+              Dockerfile: "{{ _im_dockerfile ~ _im_extra }}"
+          - apiVersion: images.kmetal.io/v1alpha1
+            kind: Blueprint
+            metadata: {name: "{{ _im_name }}", labels: "{{ {kmv_label_key: kmv_rid} }}"}
+            spec:
+              arch: "{{ _im_bp.spec.arch | default('amd64') }}"
+              dockerfileRef: {name: "{{ _im_name }}-dockerfile"}
+      vars:
+        _im_extra: |
+
+          ARG KMV_TEST_VALUE
+          RUN apt-get update \
+            && apt-get install -y --no-install-recommends jq \
+            && apt-get clean && rm -rf /var/lib/apt/lists/* \
+            && echo "run-id=${KMV_TEST_VALUE}" > /etc/kmetal-validate.conf
+      register: _im_bp_apply
+      ignore_errors: true
+
+    - name: e2e-image | Wait for the Blueprint to be Ready (up to 1 min)
+      ansible.builtin.command: kubectl wait blueprints.images.kmetal.io/{{ _im_name }} --for=condition=Ready --timeout=60s
+      register: _im_bp_ready
+      changed_when: false
+      failed_when: false
+      when: not (_im_bp_apply.failed | default(false))
+
+    - name: e2e-image | Create the Artifact {{ _im_name }}, Kubernetes {{ _im_target.version }}, delivered as a golden DataVolume
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: images.kmetal.io/v1alpha1
+          kind: Artifact
+          metadata: {name: "{{ _im_name }}", labels: "{{ {kmv_label_key: kmv_rid} }}"}
+          spec:
+            blueprintRef: "{{ _im_name }}"
+            buildArgs:
+              - {name: KUBERNETES_VERSION, value: "{{ _im_target.version }}"}
+              - {name: KMV_TEST_VALUE, value: "{{ kmv_rid | string }}"}
+            disk:
+              size: "{{ _im_cfg.size }}"
+              storageClassName: "{{ kmv_km.spec.storage.underclusterClassName }}"
+              volumeMode: "{{ _im_cfg.mode }}"
+            methods:
+              dataVolume: {volumeSnapshotClassName: "{{ _im_cfg.vsc }}"}
+      register: _im_art_apply
+      ignore_errors: true
+      when: _im_bp_ready.rc | default(1) == 0
+
+    - name: e2e-image | build started
+      ansible.builtin.set_fact:
+        _im_applied: "{{ _im_bp_ready.rc | default(1) == 0 and not (_im_art_apply.failed | default(false)) }}"
+
+    - name: e2e-image | verdict on the build start
+      kmv_record:
+        group: e2e-image
+        verdicts:
+          - "{{ {'level': 'INFO', 'msg': 'Artifact ' ~ _im_name ~ ' building: Blueprint ' ~ kmv_default_blueprint ~ ' plus jq, Kubernetes ' ~ _im_target.version ~ ', disk ' ~ _im_cfg.size}
+                if _im_applied else
+                {'level': 'FAIL', 'msg': 'cannot start the image build: ' ~ (_im_bp_apply.msg | default('', true) or _im_art_apply.msg | default('', true) or _im_bp_ready.stderr | default('')) | truncate(300)} }}"
+
+- name: e2e-image | environment
+  when: _im_applied | default(false)
+  block:
+    - name: e2e-image | environment i
+      ansible.builtin.set_fact:
+        _e2e_envs: >-
+          {{ _e2e_envs | combine({
+               'i': {'tenant': 'kv-' ~ kmv_rid ~ '-i', 'ns': 'kv-' ~ kmv_rid ~ '-i-env', 'cluster': 'kv-' ~ kmv_rid ~ '-i', 'workers': 1, 'group': 'e2e-image',
+                     'version': _im_target.version, 'artifact': _im_name}}) }}
+
+    - name: e2e-image | tenant
+      ansible.builtin.include_tasks:
+        file: tenant.yml
+        apply:
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
+      vars:
+        _t: "{{ _e2e_envs.i.tenant }}"
+        _grp: e2e-image
+
+    - name: e2e-image | environment
+      ansible.builtin.include_tasks:
+        file: env.yml
+        apply:
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
+      vars:
+        key: i
+      when: _e2e_tenant_ok[_e2e_envs.i.tenant] | default(false)

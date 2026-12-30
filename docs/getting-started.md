@@ -54,7 +54,7 @@ ansible-playbook -i inventory/mysite playbooks/undercluster.yml
 
 # 4. Check the platform, without the end-to-end tests
 export KUBECONFIG=$PWD/admin.conf
-ansible-playbook -i inventory/mysite playbooks/kmetal.yml --skip-tags e2e,e2e-tenants,e2e-migration
+ansible-playbook -i inventory/mysite playbooks/kmetal.yml --skip-tags e2e,e2e-tenants,e2e-migration,e2e-image
 
 # 5. Run the end-to-end tests (3 tenants, 4 clusters, 6 VMs; about 25 to 45 minutes)
 ansible-playbook -i inventory/mysite playbooks/kmetal.yml --tags e2e,e2e-tenants
@@ -111,7 +111,7 @@ skips them. Preparation, connectivity, the summary and cleanup always run.
 | Playbook | Tags, in execution order |
 |---|---|
 | `playbooks/undercluster.yml` | `topology` `addressing` (on the bootstrap machine), then `hardware` `os` `interfaces` `netplan` `mesh` `internet` `encap` (on the nodes; `connectivity` always runs first) |
-| `playbooks/kmetal.yml` | `platform` `operator` `metallb` `storage` `nodes` `providers` `tenancy` `capi` `kubevirt` `migration` `crds` `e2e` `e2e-tenants` `e2e-migration` |
+| `playbooks/kmetal.yml` | `platform` `operator` `metallb` `storage` `nodes` `providers` `tenancy` `capi` `kubevirt` `migration` `imagebuilder` `crds` `e2e` `e2e-tenants` `e2e-migration` `e2e-image` |
 
 `ansible-playbook <playbook> --list-tags` prints them too.
 
@@ -124,8 +124,8 @@ Options are variables set with `-e name=value`. They override the inventory.
 | `-i inventory/<site>` | all | The site description. Required by `check-env.yml` and `undercluster.yml`; optional for `kmetal.yml` |
 | `-e kmv_kubeconfig=FILE` | all | Under cluster kubeconfig (default `$KUBECONFIG`, else `~/.kube/config`) |
 | `--tags g1,g2` / `--skip-tags g1,g2` | `undercluster.yml`, `kmetal.yml` | Run only, or skip, these check groups |
-| `--skip-tags e2e,e2e-tenants,e2e-migration` | `kmetal.yml` | Platform checks only |
-| `--tags e2e,e2e-tenants,e2e-migration` | `kmetal.yml` | End-to-end tests only. For a single scenario use `--tags e2e`, `--tags e2e-tenants` or `--tags e2e-migration` |
+| `--skip-tags e2e,e2e-tenants,e2e-migration,e2e-image` | `kmetal.yml` | Platform checks only |
+| `--tags e2e,e2e-tenants,e2e-migration,e2e-image` | `kmetal.yml` | End-to-end tests only. For a single scenario use `--tags e2e`, `--tags e2e-tenants`, `--tags e2e-migration` or `--tags e2e-image` |
 | `-e kmv_keep=true` | `kmetal.yml` | Do not delete test resources; the summary prints the cleanup command |
 | `-e kmv_force_e2e=true` | `kmetal.yml` | Run the end-to-end groups even when earlier groups failed |
 | `-e kmv_timeout_cluster=45m` | `kmetal.yml` | How long to wait for tenant clusters (default `30m`; `s`, `m`, `h` suffixes) |
@@ -203,9 +203,10 @@ summary line to tell a clean run from a run with warnings.
 | Situation | Command |
 |---|---|
 | Nodes installed, kMetal not yet | `undercluster.yml` (set `kmv_central_nodes` in the inventory, since no `KMetal` resource can supply it) |
-| kMetal installed, quick health check | `playbooks/kmetal.yml --skip-tags e2e,e2e-tenants,e2e-migration` |
+| kMetal installed, quick health check | `playbooks/kmetal.yml --skip-tags e2e,e2e-tenants,e2e-migration,e2e-image` |
 | Acceptance of a new site | `site.yml` |
 | Re-test only networking after a fix | `playbooks/undercluster.yml --tags interfaces,mesh` |
 | Check multi-tenancy segregation only | `playbooks/kmetal.yml --tags e2e-tenants` |
 | Check live migration only | `playbooks/kmetal.yml --tags migration,e2e-migration` |
-| Debug a failing tenant cluster | `playbooks/kmetal.yml --tags e2e,e2e-tenants,e2e-migration -e kmv_keep=true`, inspect, then `playbooks/cleanup.yml -e kmv_run_id=ID` |
+| Check Image Builder only | `playbooks/kmetal.yml --tags imagebuilder,e2e-image` |
+| Debug a failing tenant cluster | `playbooks/kmetal.yml --tags e2e,e2e-tenants,e2e-migration,e2e-image -e kmv_keep=true`, inspect, then `playbooks/cleanup.yml -e kmv_run_id=ID` |

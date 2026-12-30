@@ -111,6 +111,14 @@
           - "(_arts | kmv_artifact_for('v1.34.0')) == {}"
           - "(_arts | kmv_artifact_for('')) == {}"
           - "(_arts | kmv_artifact_versions) == ['v1.36.4', '1.36.1']"
+          - "(_arts | kmv_image_test_version).version == 'v1.36.3'"
+          - "(_arts | kmv_image_test_version('1.36.2')).version == 'v1.36.2'"
+          - "(_arts | kmv_image_test_version('v1.35.0')).version == 'v1.35.0'"
+          - "(_arts | kmv_image_test_version('v1.36.4')).version == ''"
+          - "(_arts | kmv_image_test_version('v1.37.0')).version == ''"
+          - "(_arts | kmv_image_test_version('latest')).version == ''"
+          - "([] | kmv_image_test_version).version == ''"
+          - "([] | kmv_image_test_version('v1.36.4')).version == 'v1.36.4'"
         success_msg: Artifact filters OK
 
     - name: Live migration filters

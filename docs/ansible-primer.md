@@ -123,7 +123,7 @@ Every check group is a **tag**:
 
 ```bash
 ansible-playbook -i inventory/mysite playbooks/undercluster.yml --tags interfaces,mesh
-ansible-playbook -i inventory/mysite playbooks/kmetal.yml --skip-tags e2e,e2e-tenants,e2e-migration
+ansible-playbook -i inventory/mysite playbooks/kmetal.yml --skip-tags e2e,e2e-tenants,e2e-migration,e2e-image
 ansible-playbook -i inventory/mysite playbooks/undercluster.yml --list-tags     # what exists
 ```
 

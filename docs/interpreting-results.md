@@ -65,6 +65,10 @@ group's full rules are in [Under cluster checks](undercluster-checks.md) and
 | `N VM(s) cannot live migrate` | PVCs created `ReadWriteOnce`, usually before live migration was enabled | Roll the Machines, recreate the tenant PVCs |
 | `VMI … is not LiveMigratable` | KubeVirt refuses to migrate the worker; the message carries its reason | Usually a disk that is not `ReadWriteMany`: see the `migration` group |
 | `VMI … did not migrate` | The migration failed or its target pod was not scheduled; the message carries the reason | Check the free capacity and CPU model of the other compute nodes, and shared access to the volume |
+| `default Blueprint … not Ready` | Its Dockerfile ConfigMap is missing or invalid; the message carries the reason | Reconcile the `image-builder` HelmRelease in `kmetal-flux` |
+| `Artifact … not Ready (build failed)` | The build failed; the build pod's last log lines are printed above | Usually no access to the Ubuntu, Kubernetes, Docker or GitHub repositories, or a Kubernetes version that was never published: set `kmv_e2e_image_k8s_version` |
+| `Artifact … not Ready after …` | The build or the copy to the golden DataVolume is slow or stuck | Read the pods and PVCs printed above; raise `kmv_timeout_image` |
+| `image not tested: Clusters without a pinned image would switch …` | The requested version would make other Clusters use the test image | Set `kmv_e2e_image_k8s_version` to a lower patch |
 
 ## End-to-end
 

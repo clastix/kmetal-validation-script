@@ -4,7 +4,7 @@
 
 ```bash
 ansible-playbook [-i inventory/<site>] playbooks/kmetal.yml [-e kmv_kubeconfig=admin.conf] \
-    [--skip-tags e2e,e2e-tenants,e2e-migration | --tags e2e,e2e-tenants,e2e-migration] [--tags …] [--skip-tags …]
+    [--skip-tags e2e,e2e-tenants,e2e-migration,e2e-image | --tags e2e,e2e-tenants,e2e-migration,e2e-image] [--tags …] [--skip-tags …]
 ```
 
 The playbook follows the kMetal *platform validation* procedure and extends it with functional
@@ -33,7 +33,7 @@ A short version of each group's section is built in:
   network nodes, and pool addresses fetched from a control plane. An unreachable node gives a
   FAIL verdict, not an aborted run.
 - **Ordering.** The `version` group runs first. The two end-to-end groups, `e2e` and
-  `e2e-tenants` and `e2e-migration`, run last. They are skipped when an earlier group failed, unless
+  `e2e-tenants`, `e2e-migration` and `e2e-image`, run last. They are skipped when an earlier group failed, unless
   `-e kmv_force_e2e=true`.
 - **Cleanup.** An `always` block at the end deletes everything labelled with the run ID
   ([Resources and cleanup](resources-and-cleanup.md)).
@@ -190,6 +190,14 @@ another node only if all its disks are `ReadWriteMany` and it has another node t
 | CPU models | with the default `host-model` CPU, every compute node's model is supported by another one | WARN: VMs started there cannot migrate |
 | Existing VMs | no VM uses a PVC that is not `ReadWriteMany`, root disk or hotplugged tenant volume | INFO listing the VMs (first 10) and their PVCs. Volumes created before the feature was enabled keep their access mode: roll the Machines and recreate the tenant PVCs |
 
+### imagebuilder
+
+| Check | How | Severity |
+|---|---|---|
+| image-builder | the Deployment in `kmetal-image-builder` is Available, with a ready replica | FAIL |
+| kairos-operator | the Deployment, in any namespace, is Available: it runs the image builds | FAIL: Artifacts stay in `Building` |
+| Default Blueprint | `ubuntu-24.04` (`kmv_default_blueprint`) exists and is `Ready` | FAIL, with the reason |
+
 ### crds
 
 | Check | How | Severity |
@@ -198,7 +206,7 @@ another node only if all its disks are `ReadWriteMany` and it has another node t
 | OS images | at least one usable image-builder `Artifact` (`artifacts.images.kmetal.io`): `Ready`, not deprecated, booting straight into the installed system, with a delivered containerDisk or golden DataVolume | FAIL: no OS image to boot tenant workers |
 | Image tags | for each `spec.clusterClass.values.osArtifact.tags` entry (optional), a usable `Artifact` of the same Kubernetes minor | FAIL: that version cannot be offered to tenants |
 
-### e2e, e2e-tenants and e2e-migration
+### e2e, e2e-tenants, e2e-migration and e2e-image
 
 The two end-to-end scenarios: one tenant with two environments, and two tenants for
 multi-tenancy segregation. See [End-to-end tests](e2e-test.md).

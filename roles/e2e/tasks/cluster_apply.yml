@@ -20,7 +20,7 @@
       {%- set out = [] -%}
       {%- if 'controlPlane' in declared -%}{%- set _ = out.append({'name': 'controlPlane', 'value': {'network': {'serviceType': 'LoadBalancer'}}}) -%}{%- endif -%}
       {%- if 'machineSize' in declared -%}{%- set _ = out.append({'name': 'machineSize', 'value': kmv_e2e_machine_size}) -%}{%- endif -%}
-      {%- if 'osImage' in declared -%}{%- set _ = out.append({'name': 'osImage', 'value': {'artifactName': _e2e_artifact}}) -%}{%- endif -%}
+      {%- if 'osImage' in declared -%}{%- set _ = out.append({'name': 'osImage', 'value': {'artifactName': _e2e_envs[key].artifact | default(_e2e_artifact)}}) -%}{%- endif -%}
       {%- if 'machineStorage' in declared -%}{%- set _ = out.append({'name': 'machineStorage', 'value': _e2e_envs[key].storage | default({})}) -%}{%- endif -%}
       {%- if 'network' in declared -%}{%- set _ = out.append({'name': 'network', 'value': {'subnet': 'primary'}}) -%}{%- endif -%}
       {{ out }}
@@ -44,7 +44,7 @@
           services: {cidrBlocks: ["{{ kmv_e2e_svc_cidr }}"]}
         topology: >-
           {{ ({'classRef': {'name': kmv_cc, 'namespace': kmv_ns_capi}} if kmv_capi_v1beta2 else {'class': kmv_cc, 'classNamespace': kmv_ns_capi})
-             | combine({'version': _e2e_tag, 'variables': _ca_vars,
+             | combine({'version': _e2e_envs[key].version | default(_e2e_tag), 'variables': _ca_vars,
                         'workers': {'machineDeployments': [{'class': _ca_wclass, 'name': 'md-0', 'replicas': _e2e_envs[key].workers}]}}) }}
   register: _ca_apply
   ignore_errors: true
@@ -65,11 +65,11 @@
       {%-   set _ = v.append({'level': 'WARN', 'msg': 'ClusterClass ' ~ kmv_cc ~ " declares no 'network' variable: workers may not join the SubnetClaim"}) -%}
       {%- endif -%}
       {%- if 'osImage' not in names -%}
-      {%-   set _ = v.append({'level': 'INFO', 'msg': 'ClusterClass ' ~ kmv_cc ~ ' has no osImage variable; the image follows the version ' ~ _e2e_tag}) -%}
+      {%-   set _ = v.append({'level': 'INFO', 'msg': 'ClusterClass ' ~ kmv_cc ~ ' has no osImage variable; the image follows the version ' ~ e.version | default(_e2e_tag)}) -%}
       {%- endif -%}
       {%- if _ca_apply.failed | default(false) -%}
       {%-   set _ = v.append({'level': 'FAIL', 'msg': 'cannot create Cluster ' ~ e.ns ~ '/' ~ e.cluster ~ ': ' ~ _ca_apply.msg | default('') | truncate(200)}) -%}
       {%- else -%}
-      {%-   set _ = v.append({'level': 'INFO', 'msg': 'Cluster ' ~ e.ns ~ '/' ~ e.cluster ~ ' applied: ' ~ kmv_cc ~ ', ' ~ _e2e_tag ~ ', ' ~ e.workers ~ ' worker(s)'}) -%}
+      {%-   set _ = v.append({'level': 'INFO', 'msg': 'Cluster ' ~ e.ns ~ '/' ~ e.cluster ~ ' applied: ' ~ kmv_cc ~ ', ' ~ e.version | default(_e2e_tag) ~ ', ' ~ e.workers ~ ' worker(s)'}) -%}
       {%- endif -%}
       {{ v }}

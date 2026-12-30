@@ -129,6 +129,7 @@ kmv_provider_networks:
 | `kmv_e2e_subnet_cidr` | `10.250.0.0/24` | Subnet given to **every** test environment, in both scenarios; the overlap is intentional |
 | `kmv_e2e_clusterclass` | auto | ClusterClass to use. Auto: `kubevirt-standard`, then `kubevirt-expert`, then `kubevirt-kubeadm`, then the first one found |
 | `kmv_e2e_k8s_version` | auto | Kubernetes version; a usable image-builder `Artifact` must exist for its minor. Auto: the first `osArtifact.tags` entry, else the newest usable Artifact |
+| `kmv_e2e_image_k8s_version` | auto | Kubernetes version of the image `e2e-image` builds. Auto: one patch below the newest usable Artifact; see [End-to-end tests](e2e-test.md#scenario-e2e-image-image-builder) |
 | `kmv_e2e_machine_size` | `small` | `machineSize` variable |
 | `kmv_e2e_workers_a` / `kmv_e2e_workers_b` | `2` / `1` | Workers in the two clusters of the `e2e` scenario (one tenant, two environments) |
 | `kmv_e2e_tenant1_workers` / `kmv_e2e_tenant2_workers` | `1` / `2` | Workers in the two clusters of the `e2e-tenants` scenario (two tenants). Different counts let the isolation probe find an address used by only one tenant |
@@ -153,6 +154,7 @@ Usually given with `-e` on the command line ([Getting started](getting-started.m
 | `kmv_keep` | `false` | Keep the test resources |
 | `kmv_force_e2e` | `false` | Run the end-to-end groups after earlier failures |
 | `kmv_timeout_cluster` | `30m` | Wait for tenant clusters |
+| `kmv_timeout_image` | `60m` | Wait for the image `e2e-image` builds |
 | `kmv_run_id` | random | Run ID; required by `cleanup.yml` |
 
 ## Platform names
@@ -164,7 +166,8 @@ Usually given with `-e` on the command line ([Getting started](getting-started.m
 | `kmv_operator_release` | `kmetal-operator` | Helm release, or Flux HelmRelease, name; `<namespace>-kmetal-operator` also matches |
 | `kmv_operator_chart` | `kmetal-operator` | Chart of the operator; a Helm release installing it matches whatever its name |
 | `kmv_pool_names` | `tenant-cp-pool`, `mgmt-pool` | MetalLB pool names the operator creates |
-| `kmv_ns_flux`, `kmv_ns_metallb`, `kmv_ns_kubevirt`, `kmv_ns_capi` | `kmetal-flux`, `kmetal-metallb`, `system-kubevirt`, `kmetal-capi-providers` | Platform namespaces |
+| `kmv_ns_flux`, `kmv_ns_metallb`, `kmv_ns_kubevirt`, `kmv_ns_capi`, `kmv_ns_images` | `kmetal-flux`, `kmetal-metallb`, `system-kubevirt`, `kmetal-capi-providers`, `kmetal-image-builder` | Platform namespaces |
+| `kmv_default_blueprint` | `ubuntu-24.04` | Blueprint installed by the image-builder chart |
 
 ## Validation
 

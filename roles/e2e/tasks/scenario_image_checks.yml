@@ -1,0 +1,159 @@
+---
+# Scenario e2e-image, checks: the Artifact is delivered; a cluster pinned to it comes up; its
+# worker runs the Kubernetes version, the package and the file that were built into the image.
+
+- name: e2e-image | Wait for the image build and its golden DataVolume (up to {{ kmv_timeout_image }})
+  ansible.builtin.shell: |
+    kubectl get artifacts.images.kmetal.io {{ _im_name }} -o jsonpath='{.status.phase}'
+    echo
+    kubectl get osartifacts.build.kairos.io {{ _im_name }} -n {{ kmv_ns_images }} -o jsonpath='{.status.phase} {.status.message}'
+  register: _im_wait
+  # kairos-operator reports a name conflict only in the message, the phase never becomes Error.
+  until: >-
+    (_im_wait.stdout | default('')) is match('Ready|Failed') or (_im_wait.stdout_lines | default([]))[1] | default('') is match('Error ')
+    or 'not owned by this OSArtifact' in _im_wait.stdout | default('')
+  retries: "{{ ((kmv_timeout_image | kmv_seconds) / 15) | int }}"
+  delay: 15
+  changed_when: false
+  failed_when: false
+
+- name: e2e-image | image result
+  ansible.builtin.set_fact:
+    _im_ready: "{{ (_im_wait.stdout | default('')) is match('Ready') }}"
+
+- name: e2e-image | Artifact Ready
+  kmv_record:
+    group: e2e-image
+    verdicts:
+      - level: PASS
+        msg: "Artifact {{ _im_name }} built and delivered as a golden DataVolume"
+  when: _im_ready
+
+- name: e2e-image | Artifact not Ready
+  when: not _im_ready
+  block:
+    - name: e2e-image | Collect the status, the build pods and their last log lines  # noqa: risky-shell-pipe  (best-effort probes; every line reports its own result)
+      ansible.builtin.shell: |
+        kubectl get artifacts.images.kmetal.io {{ _im_name }} -o jsonpath='{.status.phase}: {.status.conditions[?(@.type=="Ready")].message} {.status.methods.dataVolume.message}'
+        echo
+        kubectl get osartifacts.build.kairos.io {{ _im_name }} -n {{ kmv_ns_images }} -o jsonpath='build {.status.phase} {.status.message}'
+        echo
+        kubectl get pods,pvc,datavolumes -n {{ kmv_ns_images }} 2>&1 | grep -F {{ _im_name }}
+        for p in $(kubectl get pods -n {{ kmv_ns_images }} -o name | grep -F {{ _im_name }}); do
+          kubectl logs -n {{ kmv_ns_images }} "$p" --all-containers --tail=15 2>&1
+        done
+      register: _im_diag
+      changed_when: false
+      failed_when: false
+
+    - name: e2e-image | diagnostics output
+      ansible.builtin.debug:
+        msg: "{{ _im_diag.stdout_lines }}"
+
+    - name: e2e-image | verdict on the image
+      kmv_record:
+        group: e2e-image
+        verdicts:
+          - level: FAIL
+            msg: >-
+              Artifact {{ _im_name }} not Ready {{ 'after ' ~ kmv_timeout_image if _im_wait.attempts | default(0) >= ((kmv_timeout_image | kmv_seconds) / 15) | int
+              else '(build failed)' }}: {{ _im_diag.stdout_lines[:2] | join('; ') | truncate(400) }}
+
+- name: e2e-image | cluster
+  ansible.builtin.include_tasks:
+    file: cluster_apply.yml
+    apply:
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
+  vars:
+    key: i
+  when: _im_ready and _e2e_ok.i | default(false)
+
+- name: e2e-image | wait for the cluster
+  ansible.builtin.include_tasks:
+    file: wait_clusters.yml
+    apply:
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
+  vars:
+    _wc_keys: [i]
+  when: "'i' in _e2e_applied"
+
+- name: e2e-image | tenant API access
+  ansible.builtin.include_tasks:
+    file: access.yml
+    apply:
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
+  vars:
+    key: i
+  when: "'i' in _e2e_up"
+
+- name: e2e-image | inside the tenant cluster
+  ansible.builtin.include_tasks:
+    file: inside.yml
+    apply:
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
+  vars:
+    key: i
+    _level: basic
+  when: "'i' in _e2e_tk"
+
+- name: e2e-image | the worker runs the image
+  when: "'i' in _e2e_tk and _in_ready"
+  block:
+    - name: e2e-image | Start a pod that runs jq and reads /etc/kmetal-validate.conf from the worker's own filesystem
+      ansible.builtin.command:
+        argv: "{{ _tk + ['apply', '-f', '-'] }}"
+        stdin: >-
+          {{ {'apiVersion': 'v1', 'kind': 'Pod', 'metadata': {'name': 'image', 'namespace': 'kmetal-validate'},
+              'spec': {'restartPolicy': 'Never', 'terminationGracePeriodSeconds': 1,
+                       'containers': [{'name': 'c', 'image': kmv_probe_image,
+                                       'command': ['sh', '-c', 'chroot /host jq --version; cat /host/etc/kmetal-validate.conf; true'],
+                                       'volumeMounts': [{'name': 'host', 'mountPath': '/host', 'readOnly': true}]}],
+                       'volumes': [{'name': 'host', 'hostPath': {'path': '/'}}]}} | to_json }}
+      delegate_to: "{{ _e2e_tk.i.host }}"
+      ignore_unreachable: true
+      changed_when: true
+      failed_when: false
+
+    - name: e2e-image | Wait for the pod (up to 4 min)
+      ansible.builtin.command:
+        argv: "{{ _tk + ['get', 'pod', 'image', '-n', 'kmetal-validate', '-o', 'jsonpath={.status.phase}'] }}"
+      delegate_to: "{{ _e2e_tk.i.host }}"
+      ignore_unreachable: true
+      register: _im_pod
+      until: _im_pod.stdout | default('') in ['Succeeded', 'Failed']
+      retries: 48
+      delay: 5
+      changed_when: false
+      failed_when: false
+
+    - name: e2e-image | Read what the pod found
+      ansible.builtin.command:
+        argv: "{{ _tk + ['logs', 'image', '-n', 'kmetal-validate'] }}"
+      delegate_to: "{{ _e2e_tk.i.host }}"
+      ignore_unreachable: true
+      register: _im_log
+      changed_when: false
+      failed_when: false
+
+    - name: e2e-image | verdicts on the worker
+      kmv_record:
+        group: e2e-image
+        verdicts: >-
+          {%- set v = [] -%}
+          {%- set name = _e2e_envs.i.cluster -%}
+          {%- set kubelet = ((_in_nodes.stdout | from_json)['items'] | first).status.nodeInfo.kubeletVersion -%}
+          {%- set _ = v.append({'level': 'PASS' if kubelet == _im_target.version else 'FAIL',
+                                'msg': name ~ ': the worker runs kubelet ' ~ kubelet ~ ('' if kubelet == _im_target.version else ', the image was built with ' ~ _im_target.version)}) -%}
+          {%- if _im_pod.stdout | default('') != 'Succeeded' -%}
+          {%-   set _ = v.append({'level': 'FAIL', 'msg': name ~ ': the pod that inspects the worker ' ~ ('failed' if _im_pod.stdout | default('') == 'Failed' else 'did not complete in 4 min')
+                                 ~ '; it needs the image ' ~ kmv_probe_image}) -%}
+          {%- else -%}
+          {%-   set lines = _im_log.stdout_lines | default([]) -%}
+          {%-   set jq = lines | select('match', '^jq-') | first | default('') -%}
+          {%-   set want = 'run-id=' ~ kmv_rid -%}
+          {%-   set _ = v.append({'level': 'PASS', 'msg': name ~ ': package jq from the image runs on the worker (' ~ jq ~ ')'} if jq
+                                 else {'level': 'FAIL', 'msg': name ~ ': package jq is not on the worker: ' ~ lines | join(' ') | truncate(200)}) -%}
+          {%-   set _ = v.append({'level': 'PASS', 'msg': name ~ ': /etc/kmetal-validate.conf carries the build argument (' ~ want ~ ')'} if want in lines
+                                 else {'level': 'FAIL', 'msg': name ~ ': /etc/kmetal-validate.conf does not contain ' ~ want ~ ': ' ~ lines | join(' ') | truncate(200)}) -%}
+          {%- endif -%}
+          {{ v }}
