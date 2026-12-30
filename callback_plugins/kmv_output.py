@@ -80,7 +80,7 @@ class CallbackModule(DefaultCallback):
     def _group_of(self, task):
         """The check group or section a task belongs to, from its tags."""
         tags = [t for t in (task.tags or []) if t != 'always']
-        if 'e2e' in tags or 'e2e-tenants' in tags:
+        if 'e2e' in tags:
             return 'e2e'
         return tags[0] if tags else None
 
@@ -122,7 +122,7 @@ class CallbackModule(DefaultCallback):
         group, self._pending = self._pending, None
         self._out()
         if group == 'e2e':
-            names = [g for g in ('e2e', 'e2e-tenants') if self._selected(g)] or ['e2e', 'e2e-tenants']
+            names = [g for g in ('e2e', 'e2e-tenants', 'e2e-migration') if self._selected(g)] or ['e2e']
             first = True
             for g in names:
                 lines = self._help_text(g) or [g]

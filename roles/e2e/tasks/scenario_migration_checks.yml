@@ -1,0 +1,148 @@
+---
+# Scenario e2e-migration, checks: the worker's VMI is LiveMigratable; a
+# VirtualMachineInstanceMigration moves it to another node without restarting it; afterwards
+# its kubelet still renews the node lease in the tenant cluster.
+
+- name: e2e-migration | tenant API access
+  ansible.builtin.include_tasks:
+    file: access.yml
+    apply:
+      tags: [e2e, e2e-tenants, e2e-migration]
+  vars:
+    key: m
+
+- name: e2e-migration | inside the tenant cluster
+  ansible.builtin.include_tasks:
+    file: inside.yml
+    apply:
+      tags: [e2e, e2e-tenants, e2e-migration]
+  vars:
+    key: m
+    _level: basic
+  when: "'m' in _e2e_tk"
+
+- name: e2e-migration | Wait for KubeVirt to say whether the worker VMI is LiveMigratable
+  ansible.builtin.command: kubectl get virtualmachineinstances.kubevirt.io -n {{ _e2e_envs.m.ns }} -o json
+  register: _mv_vmis
+  until: _mv_vmis.rc == 0 and (_mv_vmis.stdout | from_json)['items'] | first | default({}) | kmv_condition('LiveMigratable') in ['True', 'False']
+  retries: 12
+  delay: 10
+  changed_when: false
+  failed_when: false
+
+- name: e2e-migration | worker VMI
+  ansible.builtin.set_fact:
+    _mv_vmi: "{{ ((_mv_vmis.stdout | from_json)['items'] | first | default({})) if _mv_vmis.rc == 0 else {} }}"
+
+- name: e2e-migration | not migratable
+  kmv_record:
+    group: e2e-migration
+    verdicts:
+      - level: FAIL
+        msg: >-
+          {{ ('VMI ' ~ _mv_vmi.metadata.name ~ ' is not LiveMigratable: '
+              ~ (_mv_vmi | kmv_condition_message('LiveMigratable') or 'KubeVirt does not report the condition'))
+             if _mv_vmi else 'no VMI in ' ~ _e2e_envs.m.ns }}
+  when: _mv_vmi | kmv_condition('LiveMigratable') != 'True'
+
+- name: e2e-migration | migrate
+  when: _mv_vmi | kmv_condition('LiveMigratable') == 'True'
+  block:
+    - name: e2e-migration | Live migrate {{ _mv_vmi.metadata.name }} away from {{ _mv_vmi.status.nodeName }}
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: kubevirt.io/v1
+          kind: VirtualMachineInstanceMigration
+          metadata:
+            name: "{{ _e2e_envs.m.cluster }}"
+            namespace: "{{ _e2e_envs.m.ns }}"
+            labels: "{{ {kmv_label_key: kmv_rid} }}"
+          spec:
+            vmiName: "{{ _mv_vmi.metadata.name }}"
+      register: _mv_apply
+      ignore_errors: true
+
+    - name: e2e-migration | Wait for the migration to finish (up to 10 min)
+      ansible.builtin.command: >-
+        kubectl get virtualmachineinstancemigrations.kubevirt.io {{ _e2e_envs.m.cluster }} -n {{ _e2e_envs.m.ns }} -o jsonpath={.status.phase}
+      register: _mv_phase
+      until: _mv_phase.stdout in ['Succeeded', 'Failed']
+      retries: 60
+      delay: 10
+      changed_when: false
+      failed_when: false
+      when: not (_mv_apply.failed | default(false))
+
+    - name: e2e-migration | Read the VMI and why its target pod is not scheduled, if so
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - kubectl get virtualmachineinstances.kubevirt.io {{ _mv_vmi.metadata.name }} -n {{ _e2e_envs.m.ns }} -o json
+        - >-
+          kubectl get pods -n {{ _e2e_envs.m.ns }} -l kubevirt.io/migrationJobUID={{ (_mv_apply.result | default({})).metadata.uid | default('none') }}
+          -o jsonpath={.items[*].status.conditions[?(@.type=="PodScheduled")].message}
+      register: _mv_after
+      changed_when: false
+      failed_when: false
+
+    - name: e2e-migration | outcome
+      ansible.builtin.set_fact:
+        _mv_now: "{{ (_mv_after.results[0].stdout | from_json) if _mv_after.results[0].rc == 0 else {} }}"
+
+    - name: e2e-migration | moved without a restart
+      ansible.builtin.set_fact:
+        _mv_ok: >-
+          {{ _mv_phase.stdout | default('') == 'Succeeded' and _mv_now.metadata.uid | default('') == _mv_vmi.metadata.uid
+             and _mv_now.status.nodeName | default('') not in ['', _mv_vmi.status.nodeName] }}
+
+    - name: e2e-migration | verdict
+      kmv_record:
+        group: e2e-migration
+        verdicts: >-
+          {%- set name = 'VMI ' ~ _mv_vmi.metadata.name -%}
+          {%- set from = _mv_vmi.status.nodeName -%}
+          {%- if _mv_ok -%}
+          {{ [{'level': 'PASS', 'msg': name ~ ' live migrated from ' ~ from ~ ' to ' ~ _mv_now.status.nodeName}] }}
+          {%- elif _mv_apply.failed | default(false) -%}
+          {{ [{'level': 'FAIL', 'msg': 'cannot create the VirtualMachineInstanceMigration: ' ~ _mv_apply.msg | default('') | truncate(200)}] }}
+          {%- elif _mv_phase.stdout | default('') == 'Succeeded' -%}
+          {{ [{'level': 'FAIL', 'msg': name ~ ' was restarted or did not move: migration Succeeded, node ' ~ from ~ ' before, ' ~ _mv_now.status.nodeName | default('none') ~ ' after'}] }}
+          {%- else -%}
+          {%-   set why = (_mv_now.status | default({})).migrationState.failureReason | default('') or _mv_after.results[1].stdout | default('') -%}
+          {{ [{'level': 'FAIL', 'msg': name ~ ' did not migrate from ' ~ from ~ ' in 10 min: phase ' ~ (_mv_phase.stdout | default('') or 'unknown') ~ (': ' ~ why | truncate(300) if why else '')}] }}
+          {%- endif -%}
+
+    - name: e2e-migration | the worker after the migration
+      when: _mv_ok and 'm' in _e2e_tk and _in_ready
+      block:
+        - name: e2e-migration | Read the lease of the tenant node right after the migration
+          ansible.builtin.command:
+            argv: "{{ _tk + ['get', 'leases', '-n', 'kube-node-lease', '-o', 'jsonpath={.items[*].spec.renewTime}'] }}"
+          delegate_to: "{{ _e2e_tk.m.host }}"
+          ignore_unreachable: true
+          register: _mv_lease
+          until: _mv_lease.rc | default(1) == 0
+          retries: 6
+          delay: 10
+          changed_when: false
+          failed_when: false
+
+        - name: e2e-migration | Wait for the kubelet to renew it (up to 5 min)
+          ansible.builtin.command:
+            argv: "{{ _tk + ['get', 'leases', '-n', 'kube-node-lease', '-o', 'jsonpath={.items[*].spec.renewTime}'] }}"
+          delegate_to: "{{ _e2e_tk.m.host }}"
+          ignore_unreachable: true
+          register: _mv_renew
+          until: _mv_renew.rc | default(1) == 0 and _mv_renew.stdout | length > 0 and _mv_renew.stdout != _mv_lease.stdout | default('')
+          retries: 30
+          delay: 10
+          changed_when: false
+          failed_when: false
+
+        - name: e2e-migration | verdict on the worker
+          kmv_record:
+            group: e2e-migration
+            verdicts:
+              - "{{ {'level': 'PASS', 'msg': _e2e_envs.m.cluster ~ ': the worker still reports to its control plane after the migration'}
+                    if _mv_renew.rc | default(1) == 0 and _mv_renew.stdout | length > 0 and _mv_renew.stdout != _mv_lease.stdout | default('')
+                    else {'level': 'FAIL', 'msg': _e2e_envs.m.cluster ~ ': the kubelet stopped renewing its node lease after the migration: the worker lost its network'} }}"

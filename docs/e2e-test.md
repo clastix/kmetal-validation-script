@@ -9,11 +9,12 @@ prove that networks using the **same** CIDR stay isolated.
 |---|---|---|
 | `e2e` | **One tenant, two environments** (`a`, `b`), one cluster each | A tenant can run several environments on overlapping CIDRs; storage, egress, cross-node traffic and EIPs work |
 | `e2e-tenants` | **Two tenants** (`t1`, `t2`), one environment and one cluster each | Multi-tenancy segregation: neither tenant owner can act on the other tenant, and the two VPCs on the same CIDR do not exchange traffic |
+| `e2e-migration` | **One tenant** (`m`), one environment, one cluster with a single worker. Only when `spec.features.liveMigration.enabled` | A worker VM live migrates to another node without a restart and stays connected |
 
 ```bash
-ansible-playbook -i inventory/<site> playbooks/kmetal.yml --tags e2e,e2e-tenants                  # both scenarios
+ansible-playbook -i inventory/<site> playbooks/kmetal.yml --tags e2e,e2e-tenants,e2e-migration                  # every scenario
 ansible-playbook -i inventory/<site> playbooks/kmetal.yml --tags e2e-tenants                      # multi-tenancy only
-ansible-playbook -i inventory/<site> playbooks/kmetal.yml --tags e2e,e2e-tenants -e kmv_keep=true # keep for inspection
+ansible-playbook -i inventory/<site> playbooks/kmetal.yml --tags e2e,e2e-tenants,e2e-migration -e kmv_keep=true # keep for inspection
 ```
 
 Both groups are skipped when an earlier platform group failed (override:
@@ -47,8 +48,8 @@ The tests read their inputs from the platform; nothing is guessed:
 |---|---|
 | Tenant group | The first `spec.multiTenancy.users` entry of kind Group named `system:serviceaccounts:<ns>`; every test tenant owner is a ServiceAccount in `<ns>` |
 | ClusterClass | `kmv_e2e_clusterclass`, or the first available of `kubevirt-standard`, `kubevirt-expert`, `kubevirt-kubeadm` |
-| Kubernetes version | `kmv_e2e_k8s_version`, or the first `spec.clusterClass.values.osArtifact.tags` entry |
-| OS image | The `OSArtifact` built for that tag; it must be Ready, with its `-golden` PVC Bound |
+| Kubernetes version | `kmv_e2e_k8s_version`, or the first `spec.clusterClass.values.osArtifact.tags` entry, or the newest usable `Artifact` |
+| OS image | The usable image-builder `Artifact` for that Kubernetes minor (exact version first, then the newest). None: FAIL, asking to build one |
 | Worker class | `spec.workers.machineDeployments[0].class` of the ClusterClass |
 | Cluster API version | `cluster.x-k8s.io/v1beta2` when served, else `v1beta1` |
 
@@ -58,6 +59,7 @@ All objects are labelled `kmetal-validate/run-id=<id>`:
 |---|---|---|---|---|
 | `e2e` | `kv-<id>` | `kv-<id>-a`, `kv-<id>-b` | `kv-<id>-a`, `kv-<id>-b` | `kmv_e2e_workers_a` (2), `kmv_e2e_workers_b` (1) |
 | `e2e-tenants` | `kv-<id>-t1`, `kv-<id>-t2` | `kv-<id>-t1-env`, `kv-<id>-t2-env` | `kv-<id>-t1`, `kv-<id>-t2` | `kmv_e2e_tenant1_workers` (1), `kmv_e2e_tenant2_workers` (2) |
+| `e2e-migration` | `kv-<id>-m` | `kv-<id>-m-env` | `kv-<id>-m` | 1 |
 
 Each environment name starts with its tenant's name, so the tests also work where Capsule forces
 a tenant prefix on namespaces.
@@ -98,12 +100,17 @@ One `Cluster` per environment, using only the variables the ClusterClass declare
 
 | Variable | Value |
 |---|---|
-| `controlPlane` | `dataStoreName: <kmv_e2e_datastore>`, `network.serviceType: LoadBalancer` |
+| `controlPlane` | `network.serviceType: LoadBalancer` |
 | `machineSize` | `<kmv_e2e_machine_size>` |
-| `osImage` | `artifactName: <OSArtifact for the version>` |
+| `osImage` | `artifactName: <Artifact for the version>` |
+| `machineStorage` | `{}`: the size, class and access mode defaults of the ClusterClass. `e2e-migration` sets `storageAccessMode: ReadWriteMany` and `storageVolumeMode: Block` |
 | `network` | `subnet: primary` (the SubnetClaim name) |
 
 `version` is the chosen tag.
+
+No DataStore is named, so each Cluster gets the kMetal 1.1.0 default: a dedicated 3-member etcd in
+its namespace, through a managed `DataStoreClaim` with the Cluster's name. The Cluster starts only
+once that claim is Ready. If it does not come up, the claim is printed with the diagnosis.
 
 ### Waiting (`wait_clusters.yml`)
 
@@ -199,6 +206,19 @@ inside `kmv_e2e_subnet_cidr`. For each pair of clusters:
 5. Inside each cluster: nodes Ready, and egress through the tenant's own VPC router and SNAT.
 6. Network isolation between `t1` and `t2`, both directions.
 
+## Scenario `e2e-migration`: live migration
+
+Runs only when `spec.features.liveMigration.enabled`; otherwise one INFO line.
+
+1. Tenant `m`, its environment and a cluster with one worker, as in the other scenarios. The
+   node is Ready and has egress.
+2. KubeVirt reports the worker VMI `LiveMigratable=True`; otherwise FAIL with its reason.
+3. A `VirtualMachineInstanceMigration` for that VMI succeeds within 10 minutes, the VMI is on
+   another node and its UID is unchanged, so the VM was not restarted. Otherwise FAIL with the
+   failure reason, or why the target pod is not scheduled.
+4. The worker's kubelet keeps renewing its node lease in the tenant cluster (up to 5 minutes):
+   the VM kept its network. It needs access to the tenant API.
+
 ## Cleanup
 
 The cleanup runs at the end of `kmetal.yml`, also after a failed task (`always`), but not
@@ -219,9 +239,11 @@ See [Resources and cleanup](resources-and-cleanup.md).
 ## Requirements
 
 - At least one `system:serviceaccounts:<ns>` group in `spec.multiTenancy.users`.
-- A Ready `OSArtifact` with a Bound golden PVC for the chosen version.
-- Capacity, with both scenarios: 6 worker VMs and 4 hosted control planes.
-- Free addresses, with both scenarios:
+- A usable image-builder `Artifact` for the chosen version.
+- For `e2e-migration`, room for the worker on two compute nodes at the same time.
+- Capacity, with `e2e` and `e2e-tenants`: 6 worker VMs and 4 hosted control planes, each with its
+  own 3-member etcd. `e2e-migration` adds 1 worker VM, 1 control plane and its etcd.
+- Free addresses, with `e2e` and `e2e-tenants` (`e2e-migration` adds one of each):
   - 4 in the tenant pool (the tenant API servers);
   - 5 on the provider network (four router ports and one EIP).
 - The test images reachable from the tenant VMs (`kmv_test_image`, `kmv_probe_image`,

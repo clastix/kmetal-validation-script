@@ -47,9 +47,6 @@
           - "('1.1.0-rc1' | kmv_version_status('1.0.1')) == 'minor'"
           - "('2.0.1' | kmv_version_status('1.0.1')) == 'minor'"
           - "('main' | kmv_version_status('1.0.1')) == 'unknown'"
-          - "(['ubuntu-v1364-a', 'ubuntu-v1351'] | kmv_artifact_for('v1.36.4')) == 'ubuntu-v1364-a'"
-          - "(['ubuntu-v1-35-1'] | kmv_artifact_for('v1.35.1')) == 'ubuntu-v1-35-1'"
-          - "(['ubuntu-v13641'] | kmv_artifact_for('v1.36.4')) == ''"
           - "('NAME   V4         BOUND\nx      10.0.0.5   true\n' | kmv_table_col('V4')) == '10.0.0.5'"
           - "('NAME   V4   BOUND\nx           true\n' | kmv_table_col('V4')) == ''"
           - "('3 packets transmitted, 2 received, 33.3333% packet loss' | kmv_ping_loss) == '33.3333'"
@@ -90,3 +87,52 @@
           - not (_pending | kmv_ready_output).ready
           - (_pending | kmv_ready_output).status.conditions[0].message == 'waiting'
         success_msg: Readiness parser OK
+
+    - name: Image-builder Artifacts
+      vars:
+        _dv: {completed: true, dataVolumeRef: {name: golden}}
+        _arts:
+          - {metadata: {name: old, creationTimestamp: "2026-01-01T00:00:00Z"}, status: {phase: Ready, kubernetesVersion: v1.36.4, methods: {dataVolume: "{{ _dv }}"}}}
+          - {metadata: {name: new, creationTimestamp: "2026-02-01T00:00:00Z"}, status: {phase: Ready, kubernetesVersion: v1.36.4, methods: {dataVolume: "{{ _dv }}"}}}
+          - {metadata: {name: other-patch, creationTimestamp: "2026-03-01T00:00:00Z"}, status: {phase: Ready, kubernetesVersion: 1.36.1, methods: {registry: {completed: true, containerDiskImage: x}}}}
+          - {metadata: {name: building, creationTimestamp: "2026-03-01T00:00:00Z"}, status: {phase: Building, kubernetesVersion: v1.37.0}}
+          - {metadata: {name: gone, creationTimestamp: "2026-03-01T00:00:00Z", annotations: {images.kmetal.io/deprecated: ""}}, status: {phase: Ready, kubernetesVersion: v1.35.9, methods: {dataVolume: "{{ _dv }}"}}}
+          - {metadata: {name: recovery, creationTimestamp: "2026-03-01T00:00:00Z"}, spec: {disk: {layout: {bootActive: false}}}, status: {phase: Ready, kubernetesVersion: v1.9.0, methods: {dataVolume: "{{ _dv }}"}}}
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - "(_arts | kmv_artifact_for('v1.36.4')).name == 'new'"
+          - "(_arts | kmv_artifact_for('v1.36.1')).name == 'other-patch'"
+          - "(_arts | kmv_artifact_for('v1.36.9')).usable"
+          - "not (_arts | kmv_artifact_for('v1.37.0')).usable"
+          - "(_arts | kmv_artifact_for('v1.37.0')).why == 'phase Building'"
+          - "(_arts | kmv_artifact_for('v1.35.9')).why == 'deprecated'"
+          - "not (_arts | kmv_artifact_for('v1.9.0')).usable"
+          - "(_arts | kmv_artifact_for('v1.34.0')) == {}"
+          - "(_arts | kmv_artifact_for('')) == {}"
+          - "(_arts | kmv_artifact_versions) == ['v1.36.4', '1.36.1']"
+        success_msg: Artifact filters OK
+
+    - name: Live migration filters
+      vars:
+        _objs:
+          - {kind: PersistentVolumeClaim, metadata: {namespace: t, name: root-rwo}, spec: {accessModes: [ReadWriteOnce]}}
+          - {kind: PersistentVolumeClaim, metadata: {namespace: t, name: root-rwx}, spec: {accessModes: [ReadWriteMany]}}
+          - {kind: PersistentVolumeClaim, metadata: {namespace: t, name: hotplug-rwo}, spec: {accessModes: [ReadWriteOnce]}}
+          - {kind: PersistentVolumeClaim, metadata: {namespace: other, name: root-rwx}, spec: {accessModes: [ReadWriteOnce]}}
+          - {kind: VirtualMachine, metadata: {namespace: t, name: stopped}, spec: {template: {spec: {volumes: [{dataVolume: {name: root-rwo}}, {cloudInitNoCloud: {}}]}}}}
+          - {kind: VirtualMachine, metadata: {namespace: t, name: ok}, spec: {template: {spec: {volumes: [{dataVolume: {name: root-rwx}}]}}}}
+          - {kind: VirtualMachine, metadata: {namespace: t, name: hot}, spec: {template: {spec: {volumes: [{dataVolume: {name: root-rwx}}]}}}}
+          - {kind: VirtualMachineInstance, metadata: {namespace: t, name: hot}, spec: {volumes: [{dataVolume: {name: root-rwx}}, {persistentVolumeClaim: {claimName: hotplug-rwo}}]}}
+        _cpus:
+          - {metadata: {name: n1, labels: {host-model-cpu.node.kubevirt.io/A: "true", cpu-model-migration.node.kubevirt.io/A: "true"}}}
+          - {metadata: {name: n2, labels: {host-model-cpu.node.kubevirt.io/B: "true", cpu-model-migration.node.kubevirt.io/B: "true", cpu-model-migration.node.kubevirt.io/A: "true"}}}
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - "(_objs | kmv_pinned_vms) == [{'vm': 't/hot', 'pvcs': ['hotplug-rwo']}, {'vm': 't/stopped', 'pvcs': ['root-rwo']}]"
+          - "([] | kmv_pinned_vms) == []"
+          - "(_cpus | kmv_unpaired_cpus) == ['n2 (B)']"
+          - "[{'accessModes': ['ReadWriteOnce'], 'volumeMode': 'Filesystem'}, {'accessModes': ['ReadWriteMany'], 'volumeMode': 'Block'}] | kmv_rwx_block"
+          - "not ([{'accessModes': ['ReadWriteMany'], 'volumeMode': 'Filesystem'}, {'accessModes': ['ReadWriteOnce'], 'volumeMode': 'Block'}] | kmv_rwx_block)"
+        success_msg: Live migration filters OK

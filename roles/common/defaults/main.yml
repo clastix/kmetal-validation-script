@@ -46,7 +46,6 @@ kmv_ns_flux: kmetal-flux
 kmv_ns_metallb: kmetal-metallb
 kmv_ns_kubevirt: system-kubevirt
 kmv_ns_capi: kmetal-capi-providers
-kmv_ns_images: kmetal-image-builder
 # Fixed MetalLB pool names created by the operator (kMetal 1.0.1).
 kmv_pool_names:
   tenantControlPlanes: tenant-cp-pool
@@ -57,10 +56,9 @@ kmv_pool_names:
 kmv_e2e_subnet_cidr: 10.250.0.0/24
 # Empty: kubevirt-standard, then kubevirt-expert, then kubevirt-kubeadm, then the first found.
 kmv_e2e_clusterclass: ""
-# Empty: the first entry of spec.clusterClass.values.osArtifact.tags.
+# Empty: the first entry of spec.clusterClass.values.osArtifact.tags, else the newest usable Artifact.
 kmv_e2e_k8s_version: ""
 kmv_e2e_machine_size: small
-kmv_e2e_datastore: default
 kmv_e2e_workers_a: 2
 kmv_e2e_workers_b: 1
 kmv_e2e_tenant1_workers: 1
@@ -82,6 +80,7 @@ kmv_eip_probe_from: local
 kmv_label_key: kmetal-validate/run-id
 kmv_lbx_label: node.kubernetes.io/exclude-from-external-load-balancers
 kmv_network_label: node-role.kubernetes.io/network
+kmv_live_migration: "{{ kmv_km.spec.features.liveMigration.enabled | default(false) | bool }}"
 kmv_compute_label: node-role.kubernetes.io/compute
 kmv_cp_label: node-role.kubernetes.io/control-plane
 

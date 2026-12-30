@@ -1,7 +1,7 @@
 ---
 # Resolves what the end-to-end tests need: the tenant group of spec.multiTenancy.users
 # (Group system:serviceaccounts:<namespace>), the ClusterClass, the Kubernetes version and
-# its golden image. Sets _e2e_ready.
+# the image-builder Artifact for it. Sets _e2e_ready.
 
 - name: e2e prepare | remember what is already resolved
   ansible.builtin.set_fact:
@@ -25,14 +25,17 @@
     _e2e_group: >-
       {{ (kmv_km.spec.multiTenancy.users | default([], true) | selectattr('kind', 'eq', 'Group')
           | selectattr('name', 'match', '^system:serviceaccounts:') | map(attribute='name') | first) | default('') }}
-    _e2e_tag: "{{ kmv_e2e_k8s_version or (kmv_tags | first | default('')) }}"
+    _e2e_tag: >-
+      {{ (kmv_e2e_k8s_version or (kmv_tags | first | default('')) or (kmv_artifacts | kmv_artifact_versions | first | default('')))
+         | regex_replace('^v?(?=.)', 'v') }}
     _e2e_tk_node: "{{ kmv_tenant_kubectl_node or ((groups['control_plane'] | default([])) | first | default('')) }}"
 
 - name: e2e prepare | verdict
   kmv_record:
     group: e2e
     verdicts: >-
-      {%- set a = kmv_artifacts[_e2e_tag] | default({}) if _e2e_tag else {} -%}
+      {%- set a = kmv_artifacts | kmv_artifact_for(_e2e_tag) -%}
+      {%- set others = kmv_artifacts | kmv_artifact_versions -%}
       {%- if not kmv_km -%}
       {{ [{'level': 'FAIL', 'msg': 'no KMetal resource'}] }}
       {%- elif not _e2e_group -%}
@@ -41,17 +44,17 @@
       {%- elif not kmv_cc -%}
       {{ [{'level': 'FAIL', 'msg': 'no usable ClusterClass in ' ~ kmv_ns_capi ~ ' for e2e (kmv_e2e_clusterclass=' ~ (kmv_e2e_clusterclass or 'auto') ~ ')'}] }}
       {%- elif not _e2e_tag -%}
-      {{ [{'level': 'FAIL', 'msg': 'no Kubernetes version: osArtifact.tags is empty and kmv_e2e_k8s_version unset'}] }}
-      {%- elif _e2e_tag not in kmv_tags -%}
-      {{ [{'level': 'FAIL', 'msg': 'kmv_e2e_k8s_version ' ~ _e2e_tag ~ ' is not in osArtifact.tags (' ~ kmv_tags | join(' ') ~ ')'}] }}
-      {%- elif not a or a.phase != 'Ready' or a.golden != 'Bound' -%}
-      {{ [{'level': 'FAIL', 'msg': 'image for ' ~ _e2e_tag ~ ' not usable: OSArtifact ' ~ a.name | default('missing') ~ ' ' ~ a.phase | default('') ~ ', golden ' ~ a.golden | default('')}] }}
+      {{ [{'level': 'FAIL', 'msg': 'no usable image-builder Artifact: build an OS image for the Kubernetes version to test'}] }}
+      {%- elif not a.usable | default(false) -%}
+      {{ [{'level': 'FAIL', 'msg': 'no usable image for Kubernetes ' ~ _e2e_tag ~ (' (Artifact ' ~ a.name ~ ': ' ~ a.why ~ ')' if a else '')
+           ~ ': build an image-builder Artifact with Kubernetes ' ~ _e2e_tag
+           ~ (', or set kmv_e2e_k8s_version to one of ' ~ others | join(', ') if others else '')}] }}
       {%- else -%}
-      {{ [{'level': 'PASS', 'msg': 'e2e: run ' ~ kmv_rid ~ ', ClusterClass ' ~ kmv_cc ~ ', Kubernetes ' ~ _e2e_tag ~ ', OSArtifact ' ~ a.name ~ ', tenant group ' ~ _e2e_group}] }}
+      {{ [{'level': 'PASS', 'msg': 'e2e: run ' ~ kmv_rid ~ ', ClusterClass ' ~ kmv_cc ~ ', Kubernetes ' ~ _e2e_tag ~ ', Artifact ' ~ a.name ~ ' (' ~ a.version ~ '), tenant group ' ~ _e2e_group}] }}
       {%- endif -%}
 
 - name: e2e prepare | ready
   ansible.builtin.set_fact:
     _e2e_ready: "{{ (ansible_facts.kmv_results | last).level == 'PASS' }}"
     _e2e_sa_ns: "{{ _e2e_group | regex_replace('^system:serviceaccounts:', '') }}"
-    _e2e_artifact: "{{ (kmv_artifacts[_e2e_tag] | default({})).name | default('') }}"
+    _e2e_artifact: "{{ (kmv_artifacts | kmv_artifact_for(_e2e_tag)).name | default('') }}"

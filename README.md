@@ -48,8 +48,8 @@ cp -r inventory/example inventory/mysite && $EDITOR inventory/mysite/hosts.yml i
 ansible-playbook -i inventory/mysite playbooks/check-env.yml                  # validate the description
 ansible-playbook -i inventory/mysite playbooks/undercluster.yml               # node checks over SSH
 export KUBECONFIG=admin.conf
-ansible-playbook -i inventory/mysite playbooks/kmetal.yml --skip-tags e2e,e2e-tenants   # platform checks
-ansible-playbook -i inventory/mysite playbooks/kmetal.yml --tags e2e,e2e-tenants        # end-to-end tests (25 to 45 minutes)
+ansible-playbook -i inventory/mysite playbooks/kmetal.yml --skip-tags e2e,e2e-tenants,e2e-migration   # platform checks
+ansible-playbook -i inventory/mysite playbooks/kmetal.yml --tags e2e,e2e-tenants,e2e-migration        # end-to-end tests (25 to 45 minutes)
 ansible-playbook playbooks/help.yml -e cmd=kmetal -e group=nodes              # what a check group tests
 ```
 

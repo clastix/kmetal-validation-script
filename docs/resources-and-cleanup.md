@@ -11,9 +11,10 @@ so a run can be agreed with the customer in advance.
 |---|---|---|
 | `check-env.yml`, `help.yml`, `selftest.yml` | nothing | nothing |
 | `undercluster.yml` | Read-only, except a `kvtest0` tunnel device (Geneve/VXLAN, link-local `169.254.250.0/30`) that exists for a few seconds on two overlay nodes | nothing |
-| `playbooks/kmetal.yml --skip-tags e2e,e2e-tenants` | nothing (read-only SSH commands) | Namespace `kmetal-validate-<id>` with an nginx Deployment, one LoadBalancer Service per MetalLB pool, a 1 Gi PVC and writer pod per storage class, one VolumeSnapshot and one restored PVC. A probe namespace attempt (normally rejected; deleted right away otherwise) |
+| `playbooks/kmetal.yml --skip-tags e2e,e2e-tenants,e2e-migration` | nothing (read-only SSH commands) | Namespace `kmetal-validate-<id>` with an nginx Deployment, one LoadBalancer Service per MetalLB pool, a 1 Gi PVC and writer pod per storage class, one VolumeSnapshot and one restored PVC. A probe namespace attempt (normally rejected; deleted right away otherwise) |
 | `kmetal.yml` (tag `e2e`) | a temporary tenant kubeconfig (mode 0600) on the control plane that runs tenant `kubectl`, in `ssh` mode only | Everything above, plus one Tenant with its ServiceAccount, two environments with VPC and subnet claims, an EipClaim, and two tenant clusters (3 worker VMs) |
 | `kmetal.yml` (tag `e2e-tenants`) | as above | Two more Tenants with their ServiceAccounts, one environment each with VPC and subnet claims, and two tenant clusters (3 worker VMs) |
+| `kmetal.yml` (tag `e2e-migration`) | as above | Only with `spec.features.liveMigration.enabled`: one more Tenant with its ServiceAccount, environment and VPC and subnet claims, a cluster with 1 worker, and one `VirtualMachineInstanceMigration` |
 
 **Capacity consumed** while the end-to-end tests run (both scenarios; `e2e` alone in brackets):
 
@@ -36,7 +37,8 @@ platform's own golden image.
 - Objects are named after the run:
   - platform checks: `kmetal-validate-<id>`, `kmetal-validate-probe-<id>`;
   - `e2e`: `kv-<id>`, `kv-<id>-a`, `kv-<id>-b`;
-  - `e2e-tenants`: `kv-<id>-t1`, `kv-<id>-t2`, `kv-<id>-t1-env`, `kv-<id>-t2-env`.
+  - `e2e-tenants`: `kv-<id>-t1`, `kv-<id>-t2`, `kv-<id>-t1-env`, `kv-<id>-t2-env`;
+  - `e2e-migration`: `kv-<id>-m`, `kv-<id>-m-env`.
 - `-e kmv_run_id=<id>` fixes the run ID instead of drawing a random one.
 
 ## Automatic cleanup
@@ -67,7 +69,7 @@ run ID printed at the start.
 `-e kmv_keep=true` skips the cleanup; the summary prints the command to run later:
 
 ```bash
-ansible-playbook -i inventory/<site> playbooks/kmetal.yml --tags e2e,e2e-tenants -e kmv_keep=true
+ansible-playbook -i inventory/<site> playbooks/kmetal.yml --tags e2e,e2e-tenants,e2e-migration -e kmv_keep=true
 # ... inspect the environments kv-<id>-a / kv-<id>-b ...
 ansible-playbook -i inventory/<site> playbooks/cleanup.yml -e kmv_run_id=<id>
 ```
@@ -84,7 +86,7 @@ is left otherwise (at the end of a `kmetal.yml` run the same leftovers are a WAR
 ## Before running on a customer site
 
 - Agree on the e2e window. It creates up to 6 VMs and consumes the addresses listed above;
-  `--tags e2e` or `--tags e2e-tenants` runs a single scenario.
+  `--tags e2e`, `--tags e2e-tenants` or `--tags e2e-migration` runs a single scenario.
 - Confirm a free tenant-pool and provider address budget.
 - On air-gapped sites, set the image variables and `kmv_internet_probe_url` to mirrors.
 - Use an account with passwordless sudo that the customer accepts for read-only inspection.

@@ -4,7 +4,7 @@
 
 kmv_help_groups:
   undercluster: [connectivity, topology, addressing, hardware, os, interfaces, netplan, mesh, internet, encap]
-  kmetal: [version, platform, operator, metallb, storage, nodes, providers, tenancy, capi, kubevirt, crds, e2e, e2e-tenants]
+  kmetal: [version, platform, operator, metallb, storage, nodes, providers, tenancy, capi, kubevirt, migration, crds, e2e, e2e-tenants, e2e-migration]
 
 kmv_help_commands:
   undercluster: "playbooks/undercluster.yml - compare the nodes with the inventory over SSH (sudo)"
@@ -323,15 +323,29 @@ kmv_help:
       WARN  CDI not Deployed
       Needs kubeconfig
 
+  kmetal:migration: |
+    migration - live migration of the worker VMs
+
+      Only when spec.features.liveMigration.enabled. New disks must be ReadWriteMany +
+      Block: spec.storage.tenantClaimPropertySets, the access modes every ClusterClass
+      offers, the tenant CSI operator, the StorageProfiles. A VM needs a second
+      compute node, with a compatible CPU model.
+
+      FAIL  no ReadWriteMany + Block pair in the spec; a ClusterClass does not offer
+            ReadWriteMany; CSI operator without the flag; fewer than two usable compute nodes
+      WARN  StorageProfile without ReadWriteMany + Block; CPU model no other node supports
+      INFO  feature not enabled; a ClusterClass defaults to another mode; VMs on PVCs that are not ReadWriteMany (cannot migrate)
+      Needs kubeconfig; ~10 s
+
   kmetal:crds: |
-    crds - tenant-facing APIs and golden OS images
+    crds - tenant-facing APIs and OS images
 
       The CRDs tenants rely on (clusters, kamajicontrolplanes, virtualmachines, the
       network.kmetal.io claims and providernetworks, Capsule tenants, volumesnapshots,
-      osartifacts) exist. For every spec.clusterClass.values.osArtifact.tags entry, an
-      OSArtifact in kmetal-image-builder is Ready and its <name>-golden PVC is Bound.
+      artifacts) exist. image-builder has a usable Artifact (Ready, not deprecated,
+      delivered), and one for every spec.clusterClass.values.osArtifact.tags entry.
 
-      FAIL  CRD missing; no tags; a tag without a usable golden image
+      FAIL  CRD missing; no usable Artifact; a tag without one
       Needs kubeconfig
 
   kmetal:e2e: |
@@ -339,7 +353,7 @@ kmv_help:
 
       Creates tenant kv-<id> and, as its owner, environments kv-<id>-a / -b, each with a
       VpcClaim (external access) and a SubnetClaim on kmv_e2e_subnet_cidr, and a tenant
-      cluster in each (2 and 1 workers) from the osArtifact image. Then: nodes Ready, a
+      cluster in each (2 and 1 workers) from the image-builder Artifact. Then: nodes Ready, a
       PVC backed by tenantClassName, internet egress, cross-node pod traffic, an EIP
       bound to a LoadBalancer Service, and VPC isolation probed both ways.
       Cleaned up at the end; skipped after earlier failures unless kmv_force_e2e=true.
@@ -362,3 +376,14 @@ kmv_help:
             other's workers; setup, cluster or egress failure
       WARN  an owner cannot even read its own environment
       Needs kubeconfig; ~3 VMs, 2 tenant-pool + 2 provider addresses
+
+  kmetal:e2e-migration: |
+    e2e-migration - live migration of a tenant worker
+
+      Only when spec.features.liveMigration.enabled. Creates tenant kv-<id>-m with a
+      1-worker cluster, live migrates the worker VM to another node and checks that it was
+      not restarted and still reports to its control plane. Cleaned up at the end.
+
+      FAIL  no image for the Kubernetes version (build an Artifact with it); VM not
+            LiveMigratable; migration failed or longer than 10 min; worker lost its network
+      Needs kubeconfig, room for the VM on two compute nodes; 15-30 min

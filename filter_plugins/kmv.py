@@ -293,16 +293,104 @@ def kmv_version_status(version, target):
     return 'patch' if m.groups()[:2] == t.groups() else 'minor'
 
 
-def kmv_artifact_for(names, tag):
-    """First OSArtifact name built for a tag: v1.36.4 matches ...-v1364-..., ...-v1-36-4."""
-    m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)$', str(tag))
-    if not m:
-        return ''
-    rx = re.compile(r'(^|-)v%s-?%s-?%s(-|$)' % m.groups())
-    for n in names or []:
-        if rx.search(str(n)):
-            return n
-    return ''
+def _k8s_version(v):
+    """(major, minor, patch) of a Kubernetes version, with or without the leading v, or None."""
+    m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)', str(v or ''))
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def _artifact(obj):
+    """What the checks need of an image-builder Artifact.
+
+    usable follows the os-image extension of the ClusterClass: Ready, not deprecated, booting
+    straight into the installed system, with a delivered containerDisk or golden DataVolume.
+    """
+    status = obj.get('status') or {}
+    methods = status.get('methods') or {}
+    registry, volume = methods.get('registry') or {}, methods.get('dataVolume') or {}
+    layout = ((obj.get('spec') or {}).get('disk') or {}).get('layout') or {}
+    delivered = bool((registry.get('completed') and registry.get('containerDiskImage'))
+                     or (volume.get('completed') and volume.get('dataVolumeRef')))
+    why = ''
+    if 'images.kmetal.io/deprecated' in (obj['metadata'].get('annotations') or {}):
+        why = 'deprecated'
+    elif status.get('phase') != 'Ready':
+        why = 'phase ' + (status.get('phase') or 'unknown')
+    elif not delivered:
+        why = 'no containerDisk or golden DataVolume delivered'
+    elif layout.get('bootActive') is False:
+        why = 'disk.layout.bootActive is off'
+    return {'name': obj['metadata']['name'], 'version': status.get('kubernetesVersion') or '',
+            'usable': not why, 'why': why, 'created': obj['metadata'].get('creationTimestamp') or ''}
+
+
+def kmv_artifact_for(artifacts, version):
+    """The Artifact a Cluster at this Kubernetes version boots from, or {}.
+
+    Only the minor has to match: usable ones first, then the exact version, then the newest.
+    """
+    want = _k8s_version(version)
+    found = [a for a in map(_artifact, artifacts or [])
+             if want and (_k8s_version(a['version']) or ())[:2] == want[:2]]
+    return max(found, default={}, key=lambda a: (
+        a['usable'], _k8s_version(a['version']) == want, a['created']))
+
+
+def kmv_artifact_versions(artifacts):
+    """Kubernetes versions of the usable Artifacts, newest first."""
+    versions = {a['version'] for a in map(_artifact, artifacts or [])
+                if a['usable'] and _k8s_version(a['version'])}
+    return sorted(versions, key=_k8s_version, reverse=True)
+
+
+# --- live migration ------------------------------------------------------------------------
+
+def kmv_rwx_block(claim_property_sets):
+    """True when one CDI claimPropertySet pairs ReadWriteMany with Block."""
+    return any(s.get('volumeMode') == 'Block' and 'ReadWriteMany' in (s.get('accessModes') or [])
+               for s in claim_property_sets or [])
+
+
+def kmv_pinned_vms(items):
+    """VMs with a disk on a PVC that is not ReadWriteMany: [{'vm': 'ns/name', 'pvcs': [...]}].
+
+    items: the mixed list of `kubectl get virtualmachines,virtualmachineinstances,pvc -A`. The
+    VMI is read too, for the volumes hotplugged into the running machine.
+    """
+    modes, disks = {}, {}
+    for o in items or []:
+        ns, name, spec = o['metadata']['namespace'], o['metadata']['name'], o.get('spec') or {}
+        if o['kind'] == 'PersistentVolumeClaim':
+            modes[(ns, name)] = spec.get('accessModes') or []
+            continue
+        if o['kind'] == 'VirtualMachine':
+            spec = (spec.get('template') or {}).get('spec') or {}
+        for v in spec.get('volumes') or []:
+            pvc = (v.get('persistentVolumeClaim') or {}).get('claimName') or (v.get('dataVolume') or {}).get('name')
+            if pvc:
+                disks.setdefault((ns, name), set()).add(pvc)
+    out = []
+    for (ns, name), pvcs in sorted(disks.items()):
+        pinned = sorted(p for p in pvcs if (ns, p) in modes and 'ReadWriteMany' not in modes[(ns, p)])
+        if pinned:
+            out.append({'vm': '%s/%s' % (ns, name), 'pvcs': pinned})
+    return out
+
+
+def kmv_unpaired_cpus(nodes):
+    """Nodes whose host CPU model no other node can run: ['name (model)'].
+
+    A VM with the default host-model CPU only migrates to a node that KubeVirt labelled as
+    supporting the model of the node it leaves.
+    """
+    host, target = 'host-model-cpu.node.kubevirt.io/', 'cpu-model-migration.node.kubevirt.io/'
+    labels = {n['metadata']['name']: n['metadata'].get('labels') or {} for n in nodes or []}
+    out = []
+    for name, own in labels.items():
+        for model in (k[len(host):] for k, v in own.items() if k.startswith(host) and v == 'true'):
+            if not any(o.get(target + model) == 'true' for n, o in labels.items() if n != name):
+                out.append('%s (%s)' % (name, model))
+    return out
 
 
 class FilterModule(object):
