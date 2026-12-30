@@ -1,0 +1,41 @@
+---
+# imagebuilder: image-builder and kairos-operator, which runs its builds, are available, and the
+# default Blueprint is Ready.
+
+- name: imagebuilder | Read the image-builder and kairos-operator Deployments and the Blueprint {{ kmv_default_blueprint }}
+  ansible.builtin.command: "{{ item }}"
+  loop:
+    - kubectl get deployments -n {{ kmv_ns_images }} -l app.kubernetes.io/name=image-builder -o json
+    - kubectl get deployments -A -l app.kubernetes.io/name=kairos-operator -o json
+    - kubectl get blueprints.images.kmetal.io {{ kmv_default_blueprint }} -o json
+  register: _ib_read
+  changed_when: false
+  failed_when: false
+
+- name: imagebuilder | verdicts
+  kmv_record:
+    group: imagebuilder
+    verdicts: >-
+      {%- set v = [] -%}
+      {%- for name in ['image-builder', 'kairos-operator'] -%}
+      {%-   set r = _ib_read.results[loop.index0] -%}
+      {%-   set deps = (r.stdout | from_json)['items'] if r.rc == 0 else [] -%}
+      {%-   if not deps -%}
+      {%-     set _ = v.append({'level': 'FAIL', 'msg': name ~ ' Deployment not found: OS images cannot be built'}) -%}
+      {%-   endif -%}
+      {%-   for d in deps -%}
+      {%-     set n = d.metadata.namespace ~ '/' ~ d.metadata.name -%}
+      {%-     set count = (d.status.readyReplicas | default(0)) ~ '/' ~ d.spec.replicas | default(1) ~ ' ready' -%}
+      {%-     set ok = d | kmv_condition('Available') == 'True' and d.status.readyReplicas | default(0) > 0 -%}
+      {%-     set _ = v.append({'level': 'PASS' if ok else 'FAIL', 'msg': name ~ ' (' ~ n ~ ') ' ~ ('available, ' if ok else 'not available, ') ~ count}) -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {%- set r = _ib_read.results[2] -%}
+      {%- if r.rc != 0 -%}
+      {%-   set _ = v.append({'level': 'FAIL', 'msg': 'default Blueprint ' ~ kmv_default_blueprint ~ ' not readable: ' ~ r.stderr | truncate(200)}) -%}
+      {%- else -%}
+      {%-   set bp = r.stdout | from_json -%}
+      {%-   set _ = v.append({'level': 'PASS', 'msg': 'default Blueprint ' ~ kmv_default_blueprint ~ ' Ready'} if bp | kmv_condition == 'True'
+                             else {'level': 'FAIL', 'msg': 'default Blueprint ' ~ kmv_default_blueprint ~ ' not Ready: ' ~ (bp | kmv_condition_message or 'no Ready condition')}) -%}
+      {%- endif -%}
+      {{ v }}

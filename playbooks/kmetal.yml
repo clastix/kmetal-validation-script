@@ -1,12 +1,12 @@
 ---
 # Platform checks and end-to-end tests against the under cluster API.
 #
-#   ansible-playbook -i inventory/<site> playbooks/kmetal.yml --skip-tags e2e,e2e-tenants,e2e-migration   # platform only
-#   ansible-playbook -i inventory/<site> playbooks/kmetal.yml --tags e2e,e2e-tenants,e2e-migration        # e2e only
+#   ansible-playbook -i inventory/<site> playbooks/kmetal.yml --skip-tags e2e,e2e-tenants,e2e-migration,e2e-image   # platform only
+#   ansible-playbook -i inventory/<site> playbooks/kmetal.yml --tags e2e,e2e-tenants,e2e-migration,e2e-image        # e2e only
 #   ansible-playbook playbooks/kmetal.yml -e kmv_kubeconfig=admin.conf                      # no inventory
 #
 # Check groups (tags): version platform operator metallb storage nodes providers tenancy capi
-# kubevirt migration crds e2e e2e-tenants e2e-migration. Help: ansible-playbook playbooks/help.yml -e cmd=kmetal
+# kubevirt migration imagebuilder crds e2e e2e-tenants e2e-migration e2e-image. Help: ansible-playbook playbooks/help.yml -e cmd=kmetal
 # The inventory is optional; with it, checks that need SSH to the nodes run too.
 
 - name: Platform 1/2 - check groups against the under cluster API, then the end-to-end tests
@@ -96,6 +96,12 @@
             tasks_from: migration
           tags: [migration]
 
+        - name: Image Builder
+          ansible.builtin.import_role:
+            name: kmetal
+            tasks_from: imagebuilder
+          tags: [imagebuilder]
+
         - name: CRDs and OS images
           ansible.builtin.import_role:
             name: kmetal
@@ -105,7 +111,7 @@
         - name: End-to-end tests
           ansible.builtin.import_role:
             name: e2e
-          tags: [e2e, e2e-tenants, e2e-migration]
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
 
       always:
         - name: Keep the test resources

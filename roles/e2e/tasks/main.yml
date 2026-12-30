@@ -1,19 +1,23 @@
 ---
-# End-to-end tests. Three scenarios, selected by tag:
+# End-to-end tests. Scenarios, selected by tag:
 #   e2e          one tenant, two environments (a, b) on the same subnet CIDR
 #   e2e-tenants  two tenants (t1, t2), one environment each, on the same subnet CIDR
-# Both set up their environments and apply their clusters first; then all clusters are
-# awaited together; then each scenario's checks run. Every environment is a key in
-# _e2e_envs: {tenant, ns, cluster, workers, group}.
+#   e2e-migration  one tenant (m), one worker live migrated to another node
+#   e2e-image      one tenant (i), one worker booted from an image built during the run
+# All set up their environments and apply their clusters first; then all clusters are awaited
+# together; then each scenario's checks run. e2e-image starts its build in the setup and applies
+# its cluster last, when the image is ready. Every environment is a key in
+# _e2e_envs: {tenant, ns, cluster, workers, group}, optionally storage, version and artifact.
 
 - name: e2e | scenarios selected by tag
   ansible.builtin.set_fact:
     _e2e_do_envs: "{{ ('all' in ansible_run_tags or 'e2e' in ansible_run_tags) and 'e2e' not in ansible_skip_tags }}"
     _e2e_do_tenants: "{{ ('all' in ansible_run_tags or 'e2e-tenants' in ansible_run_tags) and 'e2e-tenants' not in ansible_skip_tags }}"
     _e2e_want_migration: "{{ ('all' in ansible_run_tags or 'e2e-migration' in ansible_run_tags) and 'e2e-migration' not in ansible_skip_tags }}"
+    _e2e_do_image: "{{ ('all' in ansible_run_tags or 'e2e-image' in ansible_run_tags) and 'e2e-image' not in ansible_skip_tags }}"
     _e2e_fails_before: >-
       {{ ansible_facts.kmv_results | default([]) | selectattr('level', 'eq', 'FAIL')
-         | selectattr('group', 'in', ['platform', 'operator', 'metallb', 'storage', 'nodes', 'providers', 'tenancy', 'capi', 'kubevirt', 'migration', 'crds'])
+         | selectattr('group', 'in', ['platform', 'operator', 'metallb', 'storage', 'nodes', 'providers', 'tenancy', 'capi', 'kubevirt', 'migration', 'imagebuilder', 'crds'])
          | list | length }}
     _e2e_envs: {}
     _e2e_ok: {}
@@ -40,10 +44,10 @@
     verdicts:
       - level: WARN
         msg: "end-to-end tests skipped: {{ _e2e_fails_before }} failures above (use -e kmv_force_e2e=true to run anyway)"
-  when: (_e2e_do_envs or _e2e_do_tenants or _e2e_do_migration) and _e2e_fails_before | int > 0 and not kmv_force_e2e | bool
+  when: (_e2e_do_envs or _e2e_do_tenants or _e2e_do_migration or _e2e_do_image) and _e2e_fails_before | int > 0 and not kmv_force_e2e | bool
 
 - name: e2e | run
-  when: (_e2e_do_envs or _e2e_do_tenants or _e2e_do_migration) and (_e2e_fails_before | int == 0 or kmv_force_e2e | bool)
+  when: (_e2e_do_envs or _e2e_do_tenants or _e2e_do_migration or _e2e_do_image) and (_e2e_fails_before | int == 0 or kmv_force_e2e | bool)
   block:
     - name: e2e | prepare
       ansible.builtin.import_tasks: prepare.yml
@@ -52,50 +56,66 @@
       ansible.builtin.include_tasks:
         file: scenario_envs_setup.yml
         apply:
-          tags: [e2e, e2e-tenants, e2e-migration]
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
       when: _e2e_ready and _e2e_do_envs
 
     - name: e2e | scenario e2e-tenants, setup
       ansible.builtin.include_tasks:
         file: scenario_tenants_setup.yml
         apply:
-          tags: [e2e, e2e-tenants, e2e-migration]
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
       when: _e2e_ready and _e2e_do_tenants
 
     - name: e2e | scenario e2e-migration, setup
       ansible.builtin.include_tasks:
         file: scenario_migration_setup.yml
         apply:
-          tags: [e2e, e2e-tenants, e2e-migration]
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
       when: _e2e_ready and _e2e_do_migration
+
+    - name: e2e | scenario e2e-image, setup
+      ansible.builtin.include_tasks:
+        file: scenario_image_setup.yml
+        apply:
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
+      when: _e2e_ready and _e2e_do_image
 
     - name: e2e | wait for every tenant cluster
       ansible.builtin.include_tasks:
         file: wait_clusters.yml
         apply:
-          tags: [e2e, e2e-tenants, e2e-migration]
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
+      vars:
+        _wc_keys: "{{ _e2e_applied }}"
       when: _e2e_applied | length > 0
 
     - name: e2e | scenario e2e, checks
       ansible.builtin.include_tasks:
         file: scenario_envs_checks.yml
         apply:
-          tags: [e2e, e2e-tenants, e2e-migration]
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
       when: "'a' in _e2e_applied or 'b' in _e2e_applied"
 
     - name: e2e | scenario e2e-tenants, checks
       ansible.builtin.include_tasks:
         file: scenario_tenants_checks.yml
         apply:
-          tags: [e2e, e2e-tenants, e2e-migration]
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
       when: "'t1' in _e2e_applied or 't2' in _e2e_applied"
 
     - name: e2e | scenario e2e-migration, checks
       ansible.builtin.include_tasks:
         file: scenario_migration_checks.yml
         apply:
-          tags: [e2e, e2e-tenants, e2e-migration]
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
       when: "'m' in _e2e_up"
+
+    - name: e2e | scenario e2e-image, checks
+      ansible.builtin.include_tasks:
+        file: scenario_image_checks.yml
+        apply:
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
+      when: _im_applied | default(false)
 
   always:
     - name: e2e | Delete the tenant Service web, which releases the EIP

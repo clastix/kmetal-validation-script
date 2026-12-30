@@ -192,5 +192,5 @@
       ansible.builtin.include_tasks:
         file: crossnode.yml
         apply:
-          tags: [e2e, e2e-tenants, e2e-migration]
+          tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
       when: _level == 'full' and key == 'a'

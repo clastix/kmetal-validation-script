@@ -5,6 +5,7 @@
 #   2. EipClaims, SubnetClaims, VpcClaims
 #   3. namespaces (test, environments, the owners' namespace if the run created it)
 #   4. Capsule Tenants, then the owner ServiceAccounts
+#   5. the test image: Artifact, golden DataVolume, snapshot, disk, Blueprint
 # Used at the end of kmetal.yml (leftovers: WARN) and by cleanup.yml (leftovers: FAIL, the
 # playbook's only purpose; set with _cl_left_level).
 
@@ -39,6 +40,33 @@
   changed_when: "'deleted' in _cl_del.stdout"
   failed_when: false
 
+# image-builder keeps the golden DataVolume, its snapshot and its disk when an Artifact goes.
+- name: cleanup | Delete the run's test image (Artifact, golden DataVolume, snapshot, disk, Blueprint)
+  ansible.builtin.command: "{{ item }}"
+  loop:
+    - kubectl delete artifacts.images.kmetal.io -l {{ kmv_label_key }}={{ _cl_rid }} --wait=true --timeout=300s
+    - kubectl delete datavolumes.cdi.kubevirt.io -n {{ kmv_ns_images }} -l images.kmetal.io/artifact-name=kv-{{ _cl_rid }}-image --wait=true --timeout=300s
+    - kubectl delete volumesnapshots.snapshot.storage.k8s.io -n {{ kmv_ns_images }} -l images.kmetal.io/artifact-name=kv-{{ _cl_rid }}-image --wait=true --timeout=300s
+    - kubectl delete persistentvolumeclaims,secrets -n {{ kmv_ns_images }} -l images.kmetal.io/artifact-name=kv-{{ _cl_rid }}-image --wait=true --timeout=300s
+    - kubectl delete blueprints.images.kmetal.io -l {{ kmv_label_key }}={{ _cl_rid }} --wait=true --timeout=60s
+    - kubectl delete configmaps -n {{ kmv_ns_images }} -l {{ kmv_label_key }}={{ _cl_rid }}
+  loop_control:
+    label: "{{ item.split(' ')[2] }}"
+  register: _cl_img
+  changed_when: "'deleted' in _cl_img.stdout"
+  failed_when: false
+
+- name: cleanup | List what is left of the test image
+  ansible.builtin.command: "{{ item }}"
+  loop:
+    - kubectl get artifacts.images.kmetal.io,blueprints.images.kmetal.io -l {{ kmv_label_key }}={{ _cl_rid }} -o name
+    - >-
+      kubectl get persistentvolumeclaims,datavolumes.cdi.kubevirt.io,volumesnapshots.snapshot.storage.k8s.io -n {{ kmv_ns_images }}
+      -l images.kmetal.io/artifact-name=kv-{{ _cl_rid }}-image -o name
+  register: _cl_img_left
+  changed_when: false
+  failed_when: false
+
 - name: cleanup | List whatever of the run is still present
   ansible.builtin.command: kubectl get clusters.cluster.x-k8s.io,namespaces,tenants.capsule.clastix.io -A -l {{ kmv_label_key }}={{ _cl_rid }} -o name
   register: _cl_final
@@ -49,7 +77,7 @@
   kmv_record:
     group: cleanup
     verdicts: >-
-      {%- set left = _cl_final.stdout_lines | default([]) -%}
+      {%- set left = _cl_final.stdout_lines | default([]) + _cl_img_left.results | map(attribute='stdout_lines', default=[]) | flatten -%}
       {%- if _cl_final.rc != 0 -%}
       {{ [{'level': 'WARN', 'msg': 'cannot list what is left of run ' ~ _cl_rid ~ ': ' ~ _cl_final.stderr | truncate(200)}] }}
       {%- elif left -%}

@@ -1,0 +1,14 @@
+---
+# One verdict per awaited cluster (_wc_keys) of scenario _wc_group.
+
+- name: e2e clusters | verdicts ({{ _wc_group }})
+  kmv_record:
+    group: "{{ _wc_group }}"
+    verdicts: >-
+      {%- set v = [] -%}
+      {%- for k in _wc_keys if _e2e_envs[k].group == _wc_group -%}
+      {%-   set e = _e2e_envs[k] -%}
+      {%-   set _ = v.append({'level': 'PASS', 'msg': 'Cluster ' ~ e.ns ~ '/' ~ e.cluster ~ ' available, ' ~ e.workers ~ ' machine(s) Running'} if k in _e2e_up
+                            else {'level': 'FAIL', 'msg': 'Cluster ' ~ e.ns ~ '/' ~ e.cluster ~ ' not available in ' ~ kmv_timeout_cluster}) -%}
+      {%- endfor -%}
+      {{ v }}

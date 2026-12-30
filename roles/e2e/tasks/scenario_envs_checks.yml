@@ -6,7 +6,7 @@
   ansible.builtin.include_tasks:
     file: access.yml
     apply:
-      tags: [e2e, e2e-tenants, e2e-migration]
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
   loop: "{{ ['a', 'b'] | select('in', _e2e_up) | list }}"
   loop_control:
     loop_var: key
@@ -15,7 +15,7 @@
   ansible.builtin.include_tasks:
     file: inside.yml
     apply:
-      tags: [e2e, e2e-tenants, e2e-migration]
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
   loop: "{{ ['a', 'b'] | select('in', _e2e_tk) | list }}"
   loop_control:
     loop_var: key
@@ -26,14 +26,14 @@
   ansible.builtin.include_tasks:
     file: eip.yml
     apply:
-      tags: [e2e, e2e-tenants, e2e-migration]
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
   when: "'a' in _e2e_tk"
 
 - name: e2e | overlap and isolation
   ansible.builtin.include_tasks:
     file: overlap.yml
     apply:
-      tags: [e2e, e2e-tenants, e2e-migration]
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
   vars:
     _k1: a
     _k2: b

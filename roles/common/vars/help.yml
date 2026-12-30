@@ -4,7 +4,7 @@
 
 kmv_help_groups:
   undercluster: [connectivity, topology, addressing, hardware, os, interfaces, netplan, mesh, internet, encap]
-  kmetal: [version, platform, operator, metallb, storage, nodes, providers, tenancy, capi, kubevirt, migration, crds, e2e, e2e-tenants, e2e-migration]
+  kmetal: [version, platform, operator, metallb, storage, nodes, providers, tenancy, capi, kubevirt, migration, imagebuilder, crds, e2e, e2e-tenants, e2e-migration, e2e-image]
 
 kmv_help_commands:
   undercluster: "playbooks/undercluster.yml - compare the nodes with the inventory over SSH (sudo)"
@@ -337,6 +337,15 @@ kmv_help:
       INFO  feature not enabled; a ClusterClass defaults to another mode; VMs on PVCs that are not ReadWriteMany (cannot migrate)
       Needs kubeconfig; ~10 s
 
+  kmetal:imagebuilder: |
+    imagebuilder - Image Builder and the default Blueprint
+
+      The image-builder and kairos-operator Deployments must be Available and the Blueprint
+      ubuntu-24.04 (kmv_default_blueprint) Ready.
+
+      FAIL  a Deployment missing or not Available; Blueprint missing or not Ready
+      Needs kubeconfig; ~5 s
+
   kmetal:crds: |
     crds - tenant-facing APIs and OS images
 
@@ -387,3 +396,17 @@ kmv_help:
       FAIL  no image for the Kubernetes version (build an Artifact with it); VM not
             LiveMigratable; migration failed or longer than 10 min; worker lost its network
       Needs kubeconfig, room for the VM on two compute nodes; 15-30 min
+
+  kmetal:e2e-image: |
+    e2e-image - OS image built from the default Blueprint
+
+      Builds an image from the default Blueprint plus the package jq and a file, delivers it
+      as a golden DataVolume, boots a 1-worker cluster kv-<id>-i from it and checks both on
+      the worker. Built one Kubernetes patch below the newest usable Artifact, so no other
+      Cluster selects it (kmv_e2e_image_k8s_version). Cleaned up at the end. The registry,
+      http and s3 delivery methods are not tested.
+
+      FAIL  build failed or longer than kmv_timeout_image; cluster not up; package, file or
+            Kubernetes version of the image not on the worker
+      WARN  not tested: no safe Kubernetes version, or ClusterClass without osImage
+      Needs kubeconfig, Internet from the build pods; up to 60 min for the build

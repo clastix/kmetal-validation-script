@@ -7,7 +7,7 @@
   ansible.builtin.include_tasks:
     file: access.yml
     apply:
-      tags: [e2e, e2e-tenants, e2e-migration]
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
   vars:
     key: m
 
@@ -15,7 +15,7 @@
   ansible.builtin.include_tasks:
     file: inside.yml
     apply:
-      tags: [e2e, e2e-tenants, e2e-migration]
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
   vars:
     key: m
     _level: basic

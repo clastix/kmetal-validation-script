@@ -24,7 +24,7 @@
   ansible.builtin.include_tasks:
     file: wait_ready.yml
     apply:
-      tags: [e2e, e2e-tenants, e2e-migration]
+      tags: [e2e, e2e-tenants, e2e-migration, e2e-image]
   vars:
     _wr_kind: eipclaims.network.kmetal.io
     _wr_name: e2e

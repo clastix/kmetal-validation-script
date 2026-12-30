@@ -343,6 +343,29 @@ def kmv_artifact_versions(artifacts):
     return sorted(versions, key=_k8s_version, reverse=True)
 
 
+def kmv_image_test_version(artifacts, requested=''):
+    """Kubernetes version of the test image: {'version': 'vX.Y.Z' or '', 'why': reason when empty}.
+
+    Clusters that pin no image follow the highest usable Artifact of a minor not above theirs,
+    the newest one on a tie. The test image must stay below it, or their workers would roll onto it.
+    """
+    usable = [_k8s_version(v) for v in kmv_artifact_versions(artifacts)]
+    if requested:
+        want = _k8s_version(requested)
+        if not want:
+            return {'version': '', 'why': '%s is not a vX.Y.Z version' % requested}
+        rivals = [u for u in usable if u[:2] <= want[:2]]
+        if rivals and max(rivals) <= want:
+            return {'version': '', 'why': 'Clusters without a pinned image would switch from v%d.%d.%d to a v%d.%d.%d test image; '
+                                          'choose a lower patch of an available image' % (max(rivals) + want)}
+    else:
+        want = next(((u[0], u[1], u[2] - 1) for u in usable if u[2] > 0), None)
+        if not want:
+            return {'version': '', 'why': 'no usable Artifact to stay one patch below (found: %s); set kmv_e2e_image_k8s_version'
+                                          % (', '.join('v%d.%d.%d' % u for u in usable) or 'none')}
+    return {'version': 'v%d.%d.%d' % want, 'why': ''}
+
+
 # --- live migration ------------------------------------------------------------------------
 
 def kmv_rwx_block(claim_property_sets):
