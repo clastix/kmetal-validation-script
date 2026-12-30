@@ -111,7 +111,7 @@ skips them. Preparation, connectivity, the summary and cleanup always run.
 | Playbook | Tags, in execution order |
 |---|---|
 | `playbooks/undercluster.yml` | `topology` `addressing` (on the bootstrap machine), then `hardware` `os` `interfaces` `netplan` `mesh` `internet` `encap` (on the nodes; `connectivity` always runs first) |
-| `playbooks/kmetal.yml` | `platform` `operator` `metallb` `storage` `nodes` `providers` `tenancy` `capi` `kubevirt` `migration` `imagebuilder` `crds` `e2e` `e2e-tenants` `e2e-migration` `e2e-image` |
+| `playbooks/kmetal.yml` | `platform` `operator` `metallb` `storage` `nodes` `providers` `tenancy` `capi` `kubevirt` `migration` `imagebuilder` `baremetal` `crds` `e2e` `e2e-tenants` `e2e-migration` `e2e-image` |
 
 `ansible-playbook <playbook> --list-tags` prints them too.
 
@@ -209,4 +209,5 @@ summary line to tell a clean run from a run with warnings.
 | Check multi-tenancy segregation only | `playbooks/kmetal.yml --tags e2e-tenants` |
 | Check live migration only | `playbooks/kmetal.yml --tags migration,e2e-migration` |
 | Check Image Builder only | `playbooks/kmetal.yml --tags imagebuilder,e2e-image` |
+| Check the bare metal provisioning setup only | `playbooks/kmetal.yml --tags baremetal`, and `playbooks/undercluster.yml --tags addressing,interfaces` for the network |
 | Debug a failing tenant cluster | `playbooks/kmetal.yml --tags e2e,e2e-tenants,e2e-migration,e2e-image -e kmv_keep=true`, inspect, then `playbooks/cleanup.yml -e kmv_run_id=ID` |

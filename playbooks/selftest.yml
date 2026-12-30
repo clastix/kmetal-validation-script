@@ -144,3 +144,19 @@
           - "[{'accessModes': ['ReadWriteOnce'], 'volumeMode': 'Filesystem'}, {'accessModes': ['ReadWriteMany'], 'volumeMode': 'Block'}] | kmv_rwx_block"
           - "not ([{'accessModes': ['ReadWriteMany'], 'volumeMode': 'Filesystem'}, {'accessModes': ['ReadWriteOnce'], 'volumeMode': 'Block'}] | kmv_rwx_block)"
         success_msg: Live migration filters OK
+
+    - name: Bare metal addresses
+      vars:
+        _net: {cidrBlock: 10.9.0.0/24, gateway: 10.9.0.1, dhcpRange: 10.9.0.150-10.9.0.199, dnsmasqAddress: 10.9.0.4}
+        _bm: {bootAPI: 10.9.0.2, bootServer: 10.9.0.3, provisioning: "{{ _net }}"}
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - "(_bm | kmv_baremetal_ip_problems) == []"
+          - "(_bm | combine({'bootServer': '10.8.0.3'}) | kmv_baremetal_ip_problems) == ['bootServer 10.8.0.3 is outside cidrBlock 10.9.0.0/24']"
+          - "(_bm | combine({'bootAPI': '10.9.0.160'}) | kmv_baremetal_ip_problems | first) is search('inside dhcpRange')"
+          - "(_bm | combine({'bootAPI': '10.9.0.4'}) | kmv_baremetal_ip_problems) == ['bootAPI and dnsmasqAddress are both 10.9.0.4']"
+          - "(_bm | combine({'provisioning': _net | combine({'dhcpRange': '10.9.0.199-10.9.0.150'})}) | kmv_baremetal_ip_problems | length) == 1"
+          - "(_bm | combine({'provisioning': _net | combine({'dhcpRange': '10.9.0.150-10.9.1.10'})}) | kmv_baremetal_ip_problems | length) == 1"
+          - "({} | kmv_baremetal_ip_problems | length) == 1"
+        success_msg: Bare metal address filter OK

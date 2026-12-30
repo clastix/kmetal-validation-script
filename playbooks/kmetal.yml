@@ -6,7 +6,7 @@
 #   ansible-playbook playbooks/kmetal.yml -e kmv_kubeconfig=admin.conf                      # no inventory
 #
 # Check groups (tags): version platform operator metallb storage nodes providers tenancy capi
-# kubevirt migration imagebuilder crds e2e e2e-tenants e2e-migration e2e-image. Help: ansible-playbook playbooks/help.yml -e cmd=kmetal
+# kubevirt migration imagebuilder baremetal crds e2e e2e-tenants e2e-migration e2e-image. Help: ansible-playbook playbooks/help.yml -e cmd=kmetal
 # The inventory is optional; with it, checks that need SSH to the nodes run too.
 
 - name: Platform 1/2 - check groups against the under cluster API, then the end-to-end tests
@@ -101,6 +101,12 @@
             name: kmetal
             tasks_from: imagebuilder
           tags: [imagebuilder]
+
+        - name: Bare metal provisioning
+          ansible.builtin.import_role:
+            name: kmetal
+            tasks_from: baremetal
+          tags: [baremetal]
 
         - name: CRDs and OS images
           ansible.builtin.import_role:

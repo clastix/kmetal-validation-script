@@ -81,6 +81,25 @@ kmv_networks:
 | `kmv_internet_network` | The only network allowed to reach the internet (default `mgmt`) |
 | `kmv_optional_networks` | Networks whose absence is a WARN or INFO, not a FAIL (e.g. `[storage]`) |
 
+**Bare metal provisioning.** The provisioning network exists only on the nodes that host the boot
+API and the boot server. Declare it, make it optional, and give an address only to those nodes:
+
+```yaml
+kmv_networks:
+  # ...
+  provisioning: {interface: bond0.209, vlan: 209, cidr: 203.0.113.0/24}
+kmv_optional_networks: [provisioning]
+```
+
+```yaml
+# hosts.yml
+cp-01: {kmv_addresses: {mgmt: 192.0.2.11, tenant: 198.51.100.11, provisioning: 203.0.113.11}}
+```
+
+The nodes with an address get the usual interface, VLAN, MTU and address checks; the others get an
+INFO line. With a reachable `KMetal` resource, `addressing` also compares the network with
+`spec.bareMetal.provisioning`.
+
 The network names have a meaning to the checks:
 
 | Name | Used for |
@@ -166,7 +185,7 @@ Usually given with `-e` on the command line ([Getting started](getting-started.m
 | `kmv_operator_release` | `kmetal-operator` | Helm release, or Flux HelmRelease, name; `<namespace>-kmetal-operator` also matches |
 | `kmv_operator_chart` | `kmetal-operator` | Chart of the operator; a Helm release installing it matches whatever its name |
 | `kmv_pool_names` | `tenant-cp-pool`, `mgmt-pool` | MetalLB pool names the operator creates |
-| `kmv_ns_flux`, `kmv_ns_metallb`, `kmv_ns_kubevirt`, `kmv_ns_capi`, `kmv_ns_images` | `kmetal-flux`, `kmetal-metallb`, `system-kubevirt`, `kmetal-capi-providers`, `kmetal-image-builder` | Platform namespaces |
+| `kmv_ns_flux`, `kmv_ns_metallb`, `kmv_ns_kubevirt`, `kmv_ns_capi`, `kmv_ns_images`, `kmv_ns_baremetal` | `kmetal-flux`, `kmetal-metallb`, `system-kubevirt`, `kmetal-capi-providers`, `kmetal-image-builder`, `kmetal-beskar7` | Platform namespaces |
 | `kmv_default_blueprint` | `ubuntu-24.04` | Blueprint installed by the image-builder chart |
 
 ## Validation

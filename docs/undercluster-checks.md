@@ -67,6 +67,7 @@ play (`meta: end_host`); the other nodes go on.
 | Node networks overlap | pairwise comparison of every `kmv_networks` CIDR | FAIL |
 | Cluster networks | when the `KMetal` resource is reachable, every node network is compared with `kubeOVN.podCIDR`, `serviceCIDR`, `100.64.0.0/16` and every provider subnet | FAIL |
 | MetalLB ranges | `loadBalancer.tenantControlPlanes` must lie inside `tenant` and `loadBalancer.management` inside `mgmt`, and neither may contain a node address | FAIL |
+| Provisioning network | with `spec.bareMetal`, `provisioning.cidrBlock` equals the `kmv_networks` entry on the same interface and overlaps no other network; no node address there is a boot address or inside `dhcpRange` | FAIL; WARN when no entry has that interface |
 
 ### hardware
 
